@@ -1,0 +1,182 @@
+{
+  "format": "rustdock-rudo",
+  "scope": "all",
+  "style": {
+    "icon_size": 50.0,
+    "zoom": 1.8,
+    "zoom_radius": 3.0,
+    "spacing": 10.0,
+    "edge_margin": 0.0,
+    "position": "top",
+    "auto_hide": false,
+    "auto_hide_delay_ms": 650,
+    "show_labels": false,
+    "lock_items": false,
+    "theme": "dark",
+    "custom_bg": "#808080",
+    "custom_bg2": "#141414",
+    "custom_gradient": false,
+    "dock_level": "bottom",
+    "indicator_style": "none",
+    "indicator_side": "edge",
+    "screens": [
+      {
+        "device": "\\\\.\\DISPLAY3",
+        "enabled": true,
+        "position": "top",
+        "radius_top_left": 20.0,
+        "radius_top_right": 20.0,
+        "radius_bottom_right": 20.0,
+        "radius_bottom_left": 20.0
+      },
+      {
+        "device": "\\\\.\\DISPLAY1",
+        "enabled": false,
+        "position": "top",
+        "radius_top_left": 20.0,
+        "radius_top_right": 20.0,
+        "radius_bottom_right": 20.0,
+        "radius_bottom_left": 20.0
+      },
+      {
+        "device": "\\\\.\\DISPLAY2",
+        "enabled": false,
+        "position": "top",
+        "radius_top_left": 20.0,
+        "radius_top_right": 20.0,
+        "radius_bottom_right": 20.0,
+        "radius_bottom_left": 20.0
+      }
+    ],
+    "background_opacity": 0.5,
+    "start_on_login": true,
+    "language": "fr",
+    "displays": [
+      "\\\\.\\DISPLAY3"
+    ],
+    "icon_plates": false,
+    "plate_color": "#1f2229",
+    "expand_dock": false,
+    "group_labels": false,
+    "launcher_only": true
+  },
+  "items": [
+    {
+      "path": "",
+      "start_menu": true
+    },
+    {
+      "path": "",
+      "separator": true
+    },
+    {
+      "path": "C:\\Windows\\explorer.exe",
+      "name": "Explorateur"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+      "name": "Bloc-notes"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+      "name": "Calculatrice"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App",
+      "name": "Paint"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.ScreenSketch_8wekyb3d8bbwe!App",
+      "name": "Outil Capture d’écran"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.WindowsStore_8wekyb3d8bbwe!App",
+      "name": "Microsoft Store"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.WindowsCamera_8wekyb3d8bbwe!App",
+      "name": "Caméra"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+      "name": "Terminal"
+    },
+    {
+      "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\System Tools\\Task Manager.lnk"
+    },
+    {
+      "path": "shell:AppsFolder\\Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI",
+      "name": "Sécurité Windows"
+    },
+    {
+      "path": "shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+      "name": "Paramètres"
+    },
+    {
+      "path": "C:\\Users\\rcsup\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\System Tools\\Control Panel.lnk"
+    },
+    {
+      "path": "",
+      "name": "Windows App",
+      "children": [
+        {
+          "path": "C:\\Users\\rcsup\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\File Explorer.lnk"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+          "name": "Bloc-notes"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+          "name": "Calculatrice"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App",
+          "name": "Paint"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.ScreenSketch_8wekyb3d8bbwe!App",
+          "name": "Outil Capture d’écran"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.WindowsStore_8wekyb3d8bbwe!App",
+          "name": "Microsoft Store"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.WindowsCamera_8wekyb3d8bbwe!App",
+          "name": "Caméra"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+          "name": "Terminal"
+        },
+        {
+          "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\System Tools\\Task Manager.lnk"
+        },
+        {
+          "path": "shell:AppsFolder\\Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI",
+          "name": "Sécurité Windows"
+        },
+        {
+          "path": "shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+          "name": "Paramètres"
+        },
+        {
+          "path": "C:\\Users\\rcsup\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\System Tools\\Control Panel.lnk"
+        }
+      ]
+    },
+    {
+      "path": "",
+      "separator": true
+    },
+    {
+      "path": "shell:RecycleBinFolder",
+      "name": "Corbeille"
+    },
+    {
+      "path": "",
+      "clock": true
+    }
+  ]
+}
