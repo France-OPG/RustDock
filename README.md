@@ -4,10 +4,12 @@
 
 RustDock est une réécriture moderne de l'esprit RocketDock / Nexus Dock : un dock flottant
 sur le bureau (bas, haut, gauche ou droite, sur un ou plusieurs écrans, chaque écran ayant sa
-propre position et ses propres coins arrondis), avec zoom au curseur qui fait surgir l'icône
-hors du dock, icônes haute résolution, indicateurs d'applications en cours, étiquettes,
-thèmes dont un thème personnalisé avec couleur de fond au choix, auto-masquage et une
-fenêtre de paramètres classique à onglets.
+propre position, ses propres coins arrondis et ses propres réglages d'icônes), avec zoom au
+curseur qui fait surgir l'icône hors du dock, icônes haute résolution, indicateurs
+d'applications en cours, étiquettes, réorganisation par glisser-déposer dans les paramètres,
+thèmes dont un thème personnalisé avec couleur de fond au choix, auto-masquage complet
+réveillé par un raccourci clavier global et une fenêtre de paramètres classique à onglets,
+toujours au-dessus du dock.
 
 Pas de WebView, pas d'Electron, pas de .NET : une fenêtre Win32 `layered` (transparence
 par pixel) et un rendu logiciel anti-aliasé avec [`tiny-skia`](https://github.com/linebender/tiny-skia).
@@ -15,7 +17,9 @@ par pixel) et un rendu logiciel anti-aliasé avec [`tiny-skia`](https://github.c
 ![RustDock - dock par défaut en thème Sombre, survol de Paint](assets/screenshots/screenshot-dock-hover.png)
 
 > Toutes les captures ci-dessous sont réalisées sur la configuration par défaut actuelle
-> (`conf-default.rudo`, thème Sombre), celle du premier lancement.
+> (`conf-default.rudo`, thème Sombre), celle du premier lancement ; seules les captures
+> d'options (menu de langue, modes par écran, masquage complet) montrent l'option concernée
+> activée.
 
 | Paramètres — Général (FR) | Settings — General (EN) | Langue (menu déroulant) |
 | --- | --- | --- |
@@ -23,7 +27,7 @@ par pixel) et un rendu logiciel anti-aliasé avec [`tiny-skia`](https://github.c
 
 | Applications — liste par défaut | Applications — séparateur | Applications — groupe, Corbeille et horloge |
 | --- | --- | --- |
-| ![Applications : Menu Démarrer, Séparateur, Explorateur, Bloc-notes, Calculatrice, Paint, Outil Capture d'écran et les 7 boutons d'ajout](assets/screenshots/screenshot-settings-applications.png) | ![Applications : ligne Séparateur avec sa croix](assets/screenshots/screenshot-settings-separator.png) | ![Applications : fin de la liste avec Sécurité Windows, Paramètres, Control Panel, Windows App, Séparateur, Corbeille et Horloge](assets/screenshots/screenshot-settings-applications-group.png) |
+| ![Applications : poignées de réordonnancement, Menu Démarrer, Séparateur, Explorateur, Bloc-notes, Calculatrice, Paint, Outil Capture d'écran et les 7 boutons d'ajout](assets/screenshots/screenshot-settings-applications.png) | ![Applications : ligne Séparateur avec sa poignée et sa croix](assets/screenshots/screenshot-settings-separator.png) | ![Applications : fin de la liste avec Sécurité Windows, Paramètres, Panneau de configuration, Windows App, Séparateur, Corbeille et Horloge](assets/screenshots/screenshot-settings-applications-group.png) |
 
 | Ajouter une application — liste | Liste défilée (barre de défilement) | Recherche « chrome » |
 | --- | --- | --- |
@@ -31,7 +35,7 @@ par pixel) et un rendu logiciel anti-aliasé avec [`tiny-skia`](https://github.c
 
 | Recherche « paint » — Microsoft Store | Sauvegarder — choix | Paramètres — À propos |
 | --- | --- | --- |
-| ![Recherche « paint » proposant Paint 3D du Microsoft Store](assets/screenshots/screenshot-settings-store-apps.png) | ![Boîte de dialogue Sauvegarder la configuration](assets/screenshots/screenshot-settings-save.png) | ![Paramètres, onglet À propos : logo RD, version 0.0.2, projet France-OPG et mises à jour GitHub](assets/screenshots/screenshot-settings-about.png) |
+| ![Recherche « paint » proposant Paint 3D du Microsoft Store](assets/screenshots/screenshot-settings-store-apps.png) | ![Boîte de dialogue Sauvegarder la configuration](assets/screenshots/screenshot-settings-save.png) | ![Paramètres, onglet À propos : logo RD, version 0.0.3, projet France-OPG et mises à jour GitHub](assets/screenshots/screenshot-settings-about.png) |
 
 | Modifier une application (nom, chemin, icône) | Modifier le groupe Windows App | Retirer du dock — confirmation |
 | --- | --- | --- |
@@ -39,7 +43,11 @@ par pixel) et un rendu logiciel anti-aliasé avec [`tiny-skia`](https://github.c
 
 | Paramètres — Icône | Paramètres — Position | Paramètres — Style |
 | --- | --- | --- |
-| ![Paramètres, onglet Icône : taille 50 px, zoom ×1.80, rayon 3.0, espacement 10 px, indicateur Aucun](assets/screenshots/screenshot-settings-icon.png) | ![Paramètres, onglet Position : Écran 1 en Haut, marge 0 px, À l'arrière plan](assets/screenshots/screenshot-settings-position.png) | ![Paramètres, onglet Style : thème Sombre, coins 20 px, opacité 50 %](assets/screenshots/screenshot-settings-style.png) |
+| ![Paramètres, onglet Icône : mode Mêmes icônes partout, taille 50 px, zoom ×1.80, rayon 3.0, espacement 10 px, indicateur Aucun](assets/screenshots/screenshot-settings-icon.png) | ![Paramètres, onglet Position : Écran 1 en Haut, marge 0 px, À l'arrière plan](assets/screenshots/screenshot-settings-position.png) | ![Paramètres, onglet Style : thème Sombre, coins 20 px, opacité 50 %](assets/screenshots/screenshot-settings-style.png) |
+
+| Paramètres — Icône : icônes différentes selon l'écran | Paramètres — Masquage complet et raccourci |
+| --- | --- |
+| ![Paramètres, onglet Icône en mode Icônes différentes selon l'écran : chips Écran 1 / 2 / 3 et curseurs propres à l'écran choisi](assets/screenshots/screenshot-settings-icon-per-screen.png) | ![Paramètres, onglet Général : Masquer automatiquement coché, Cacher complètement le dock coché, champ Raccourci d'affichage Win + Alt](assets/screenshots/screenshot-settings-fullhide.png) |
 
 Dock par défaut (configuration `conf-default.rudo` embarquée : haut de l'écran, menu Démarrer,
 applications, groupe « Windows App », corbeille et horloge) :
@@ -76,7 +84,7 @@ sur un scénario de test de ~12 s (ouverture des paramètres, changement de thè
 déplacement du dock, auto-masquage, survol), le processus a consommé **~0,4 s de CPU**
 au total et reste sous **35 Mo** de mémoire de travail.
 
-## Fonctionnalités (v0.0.2)
+## Fonctionnalités (v0.0.3)
 
 - **Dock** : sur les **4 bords** de l'écran (bas, haut, gauche, droite), centré, marge
   réglable, icônes 28–100 px. Avec une marge de **0 px**, le dock est collé au bord de la
@@ -93,14 +101,30 @@ au total et reste sous **35 Mo** de mémoire de travail.
 - **Niveau (comme « Level » de RocketDock)** : **À l'arrière plan** (par défaut, le dock se
   glisse derrière les fenêtres, sur le bureau, et y reste même après un clic ou un menu) ou
   **Au premier plan** (toujours au-dessus de toutes les fenêtres). Le réglage s'applique à
-  tous les écrans.
+  tous les écrans. Dans les deux cas, la **fenêtre de paramètres reste toujours au-dessus du
+  dock** (en niveau « Au premier plan », c'est la seule fenêtre autorisée à passer devant
+  lui) : ses onglets et sa croix restent cliquables même lorsqu'elle recouvre le dock.
 - **Applications : mêmes partout ou une liste par écran** : en mode multi-écrans, l'onglet
   Applications propose **« Mêmes applications partout »** (défaut : un seul jeu d'applis pour
   tous les docks) ou **« Une liste par écran »** (chaque dock a son propre jeu et son propre
   ordre ; des chips Écran 1 / 2 / 3… choisissent le dock en cours de réglage). La liste
   n'affiche que les applications réellement présentes sur le dock réglé, avec pour chacune
   un **engrenage** (modifier l'application) et une **croix** (la retirer du dock, avec
-  confirmation).
+  confirmation). Chaque ligne commence par une **poignée à 6 points** (infobulle
+  « Glisser pour réordonner ») : **glisser-déposer la poignée** réordonne la liste — et le
+  dock correspondant — en direct, que ce soit la liste commune ou celle de l'écran réglé ;
+  l'ordre est enregistré immédiatement.
+- **Réglages d'icônes : mêmes partout ou différents selon l'écran** : l'onglet Icône propose
+  en haut **« Mêmes icônes partout »** (défaut) ou **« Icônes différentes selon l'écran »**
+  (avec des chips Écran 1 / 2 / 3… pour choisir l'écran réglé). En mode indépendant, la
+  **taille des icônes**, le **zoom au survol**, le **rayon du zoom** et l'**espacement** se
+  règlent séparément pour chaque écran ; chaque dock applique les réglages de son propre
+  écran, plafonnés selon la largeur disponible sur cet écran et le nombre d'éléments de son
+  dock. L'écran choisi dans l'onglet Icône est **indépendant** de celui des onglets Position
+  / Style / Applications : changer l'un ne change pas l'autre. Basculer de mode recopie les
+  réglages courants (comme pour les applications) : en passant à « Icônes différentes selon
+  l'écran », chaque écran reçoit une copie des réglages communs ; en revenant à « Mêmes
+  icônes partout », les réglages de l'écran choisi deviennent communs.
 - **Modifier une application** : l'engrenage ouvre une boîte où l'on change le **nom
   affiché**, le **chemin** (fichier, dossier, raccourci, URL — avec bouton « Parcourir… »)
   et l'**icône personnalisée** (bouton « Choisir… » ; champ vide = icône d'origine). Saisie
@@ -251,36 +275,53 @@ au total et reste sous **35 Mo** de mémoire de travail.
   barre des tâches), exécuter en tant qu'administrateur, ouvrir l'emplacement, changer
   l'icône, récupérer l'icône d'origine, déplacer, retirer.
 - **Auto-masquage** : le dock s'efface après un délai et réapparaît quand la souris touche
-  la petite poignée en bord d'écran.
+  la petite poignée en bord d'écran. Option **« Cacher complètement le dock »** (dans
+  Général, visible quand « Masquer automatiquement » est coché) : le dock **et sa poignée**
+  disparaissent, aucune zone au bord de l'écran ne le rappelle ; seul le **raccourci clavier
+  global** le réaffiche. Par défaut **Win + Alt**, personnalisable dans le champ
+  **« Raccourci d'affichage »** (cliquez sur le champ puis appuyez sur votre combinaison :
+  au moins deux modificateurs seuls comme `Win + Alt`, ou au moins un modificateur et une
+  touche comme `Ctrl + Alt + D`, `Win + Maj + F9` ; Échap annule la saisie). Une fois
+  affiché au clavier, le dock reste visible tant que la souris ne l'a pas survolé, puis se
+  masque à nouveau après le délai dès qu'elle en sort ; le même raccourci le cache
+  immédiatement. Le raccourci est actif uniquement quand le masquage complet est coché.
 - **Paramètres** : vraie fenêtre Windows (cadre et barre de titre classiques, présente dans
   la barre des tâches), fond uni `#141414`, accents neutres blanc/gris, textes agrandis,
   **6 onglets** en haut. La fenêtre **reste ouverte quand on passe à une autre application** :
-  elle ne se ferme que par sa croix (ou Échap). Pas de pied de fenêtre.
+  elle ne se ferme que par sa croix (ou Échap). Pas de pied de fenêtre. Elle **reste
+  toujours au-dessus du dock**, y compris quand celui-ci est au niveau « Au premier plan ».
   - **Général** : **langue** (menu déroulant Français / English) tout en haut, puis
     **configuration `.rudo`** (boutons « Sauvegarder » et « Importer », avec boîte de dialogue
     de choix), puis **comportement** dans cet ordre : « Démarrer avec Windows », « Utiliser le
     dock uniquement comme lanceur » (cochée par défaut), « Afficher le nom au survol »,
     « Afficher le nom dans les dossiers » (décochée par défaut), « Verrouiller les icônes »,
-    puis **« Masquer automatiquement » tout en bas, juste avant le curseur « Délai avant
-    masquage »**. Le **délai avant masquage n'apparaît que si « Masquer automatiquement » est
-    coché** (décoché, le curseur et sa note sont masqués et non cliquables) ;
-  - **Icône** : taille, zoom au survol, rayon du zoom, espacement, puis options « Fond
-    derrière les icônes » (mention : plaque derrière chaque icône, couleur réglable dans le
-    menu Style) et « Agrandir le dock au survol ». Les curseurs **Taille des icônes** et
-    **Espacement** sont **plafonnés dynamiquement** selon la largeur de l'écran et le nombre
-    d'éléments du dock : le curseur s'arrête à la valeur maximale qui tient à l'écran, et la
-    note sous les curseurs affiche alors « Limite atteinte : augmenter plus ferait déborder le
-    dock de l'écran. » (sinon « Taille des icônes et espacement sont plafonnés pour que le dock
+    puis **« Masquer automatiquement »**. Ces options **n'apparaissent que si « Masquer
+    automatiquement » est coché** (décochées, elles sont masquées et non cliquables) : le
+    curseur **« Délai avant masquage »** et sa note, l'interrupteur **« Cacher complètement
+    le dock »** (dock et poignée masqués, aucune zone de rappel au bord) et, quand celui-ci
+    est coché, le champ **« Raccourci d'affichage »** (combinaison en cours, ex. `Win + Alt` ;
+    clic puis frappe de la combinaison, Échap pour annuler) avec sa note d'aide ;
+  - **Icône** : en haut, deux boutons de mode **« Mêmes icônes partout »** (défaut) /
+    **« Icônes différentes selon l'écran »** ; en mode indépendant, des chips Écran 1 / 2 / 3…
+    choisissent l'écran réglé (sélection indépendante de l'onglet Position). Puis les quatre
+    curseurs **taille, zoom au survol, rayon du zoom, espacement**, appliqués à la portée
+    choisie (réglages communs ou écran sélectionné), puis options « Fond derrière les
+    icônes » (mention : plaque derrière chaque icône, couleur réglable dans le menu Style)
+    et « Agrandir le dock au survol ». Les curseurs **Taille des icônes** et **Espacement**
+    sont **plafonnés dynamiquement** selon la largeur de l'écran réglé et le nombre d'éléments
+    de son dock : le curseur s'arrête à la valeur maximale qui tient à l'écran, et la note
+    sous les curseurs affiche alors « Limite atteinte : augmenter plus ferait déborder le dock
+    de l'écran. » (sinon « Taille des icônes et espacement sont plafonnés pour que le dock
     tienne sur l'écran. »). Une configuration trop grande est ramenée à la limite à
     l'ouverture des paramètres. Enfin **Indicateur d'application en cours** : boutons
     **Aucun** (défaut), **Rond**, **Barre (trait)**, et position **Vers le bord de l'écran** /
     **Vers l'intérieur** (défaut) ;
   - **Position** : liste des **écrans détectés** (Écran 1, 2, 3…) avec une **case à cocher**
     par écran pour y afficher le dock (au moins un écran reste coché) ; la ligne encadrée
-    indique l'écran en cours de réglage. En dessous : 4 boutons **Bas / Haut / Gauche /
-    Droite** appliqués à cet écran uniquement, la **marge** commune avec le bord
-    (0 = collé au bord de la zone de travail), puis **Niveau** : **Au premier plan** ou
-    **À l'arrière plan** (défaut) ;
+    indique l'écran en cours de réglage pour Position, Style et Applications (l'onglet Icône
+    a son propre écran). En dessous : 4 boutons **Bas / Haut / Gauche / Droite** appliqués à
+    cet écran uniquement, la **marge** commune avec le bord (0 = collé au bord de la zone de
+    travail), puis **Niveau** : **Au premier plan** ou **À l'arrière plan** (défaut) ;
   - **Style** : **3 thèmes** dans l'ordre **Sombre** (défaut, fond `#141414`), **Clair**
     (fond `#FFFFFF`), **Personnalisé**. Quand **Personnalisé** est sélectionné, un bloc
     apparaît sous les cartes : boutons **« Une couleur »** / **« Dégradé »**, puis la ligne
@@ -305,10 +346,13 @@ au total et reste sous **35 Mo** de mémoire de travail.
     identifie désormais les groupes par leur nom et leurs enfants, et ne fusionne plus les
     séparateurs). La liste montre les éléments présents sur le dock réglé (icône, nom, chemin
     — « Groupe · n application(s) » pour un groupe, « Séparateur », « Menu Démarrer »,
-    « Horloge » pour les éléments spéciaux) avec, à droite de chaque ligne, un **engrenage**
-    (modifier nom / chemin / icône, ou éditer un groupe ; pas pour séparateur / horloge /
-    Démarrer) et une **croix** (retirer du dock après confirmation). Plus d'interrupteur
-    activer/désactiver. En dessous, une grille de **sept boutons** sur trois rangées :
+    « Horloge » pour les éléments spéciaux), précédée d'une **poignée de glisser-déposer**
+    (6 points ; infobulle « Glisser pour réordonner ») qui permet de **réordonner les lignes
+    à la souris** — le dock correspondant suit en direct et le nouvel ordre est enregistré —,
+    avec, à droite de chaque ligne, un **engrenage** (modifier nom / chemin / icône, ou éditer
+    un groupe ; pas pour séparateur / horloge / Démarrer) et une **croix** (retirer du dock
+    après confirmation). Plus d'interrupteur activer/désactiver. En dessous, une grille de
+    **sept boutons** sur trois rangées :
     **« Ajouter une application »** (liste complète du menu Démarrer, du Microsoft Store, des
     dossiers utiles de Windows et de la Corbeille : plusieurs centaines d'entrées dont Paint,
     Outil Capture d'écran, Paramètres, Documents, Corbeille…, **barre de recherche**
@@ -319,7 +363,7 @@ au total et reste sous **35 Mo** de mémoire de travail.
     dans le système… »** (explorateur de fichiers), **« Ajouter le menu Démarrer »** et
     **« Ajouter une horloge »** sur la deuxième ; **« Ajouter un séparateur »** (pleine
     largeur) sur la troisième ;
-  - **À propos** : logo, version (`0.0.2`), projet **France-OPG** (fopg.fr ·
+  - **À propos** : logo, version (`0.0.3`), projet **France-OPG** (fopg.fr ·
     rustdock.fopg.fr), lien GitHub, état des mises à jour avec boutons **« Vérifier les mises
     à jour »**, **« Installer la mise à jour »** (actif quand une release plus récente est
     publiée) et **« Voir sur GitHub »**, informations (rendu, mémoire, auteur, GitHub, dossier
@@ -345,7 +389,7 @@ au total et reste sous **35 Mo** de mémoire de travail.
 ### Setup d'installation / de mise à jour (recommandé)
 
 Le setup autonome est généré par `tools\build-setup.ps1` dans
-`dist\RustDock-Setup-0.0.2.exe` (et joint à chaque release GitHub). Le même fichier détecte
+`dist\RustDock-Setup-0.0.3.exe` (et joint à chaque release GitHub). Le même fichier détecte
 l'état de l'ordinateur :
 
 - **RustDock n'est pas installé** → mode *Installation* : copie de `RustDock.exe` dans
@@ -506,8 +550,29 @@ Fichier : `%APPDATA%\RustDock\config.json` (ou `<data-dir>\config.json`, ou
       ]
     }
   ],
+  // Icônes : true (défaut) = mêmes réglages d'icônes sur tous les écrans ;
+  // false = chaque écran a ses propres taille, zoom, rayon et espacement.
+  "shared_icons": true,
+  "screen_icons": [             // utilisé quand shared_icons vaut false
+    {
+      "device": "\\\\.\\DISPLAY3",
+      "icon_size": 50.0,
+      "zoom": 1.8,
+      "zoom_radius": 3.0,
+      "spacing": 10.0
+    },
+    {
+      "device": "\\\\.\\DISPLAY1",
+      "icon_size": 64.0,
+      "zoom": 2.2,
+      "zoom_radius": 3.5,
+      "spacing": 14.0
+    }
+  ],
   "auto_hide": false,
   "auto_hide_delay_ms": 650,
+  "auto_hide_full": false,      // true = masquage complet (poignée comprise), rappel au raccourci seul
+  "show_hotkey": "win+alt",     // raccourci global d'affichage (ex. "win+alt", "ctrl+alt+d", "win+shift+f9")
   "show_labels": true,          // nom de l'application dans une bulle au survol
   "group_labels": false,        // noms dans le menu d'un groupe (false = icônes seules)
   "lock_items": false,
@@ -522,8 +587,9 @@ Fichier : `%APPDATA%\RustDock\config.json` (ou `<data-dir>\config.json`, ou
 Tous les champs sont optionnels à l'écriture : les valeurs manquantes reprennent les
 valeurs par défaut (thème **Sombre** `#141414`, coins à 17 px, couleur personnalisée
 `#2b2f3a`, 2e couleur `#141414`, couleur de plaque `#1f2229`, niveau **À l'arrière plan**,
-indicateur d'application **aucun** côté **intérieur**, applications **partagées** entre les
-écrans, **dock lanceur uniquement** coché, **noms masqués dans les dossiers**).
+indicateur d'application **aucun** côté **intérieur**, applications et réglages d'icônes
+**partagés** entre les écrans, **masquage complet désactivé** et **raccourci d'affichage
+`win+alt`**, **dock lanceur uniquement** coché, **noms masqués dans les dossiers**).
 Les anciennes configurations (`"position": "..."` globale et `"displays": [...]`) sont
 **migrées automatiquement** au chargement : chaque écran listé (ou l'écran principal si la
 liste était vide) reçoit son bloc `screens` avec l'ancienne position et les coins par défaut ;
@@ -568,6 +634,20 @@ présentes sur ce dock, ce qui permet de déplacer une application d'un écran �
 retirant d'un dock puis en l'ajoutant sur l'autre). Les blocs `screen_apps` des écrans
 débranchés sont conservés.
 
+Pour les **icônes**, `icon_size`, `zoom`, `zoom_radius` et `spacing` sont les réglages
+**communs** (utilisés quand `"shared_icons": true`). Quand `"shared_icons": false`, chaque
+bloc `screen_icons` porte les quatre réglages de son écran (`device` + `icon_size`, `zoom`,
+`zoom_radius`, `spacing`) ; un écran sans bloc retombe sur les réglages communs. Le même
+mécanisme de bascule que pour les applications s'applique : passer en mode indépendant
+recopie les réglages communs sur chaque écran (les anciennes listes indépendantes obsolètes
+ne réapparaissent pas), revenir au mode partagé reprend les réglages de l'écran choisi dans
+l'onglet Icône comme réglages communs. `"show_hotkey"` accepte les modificateurs `win`,
+`ctrl`, `alt`, `shift` (ou `maj`) et une touche (`a`–`z`, `0`–`9`, `f1`–`f24`, `space`/
+`espace`, `tab`, `left`/`gauche`, `up`/`haut`, `right`/`droite`, `down`/`bas`, `home`/
+`origine`, `end`/`fin`, `pageup`/`pgup`, `pagedown`/`pgdn`, `insert`/`inser`, `delete`/
+`suppr`) ; au moins deux modificateurs seuls ou au moins un modificateur avec une touche.
+Une valeur invalide est remplacée par `win+alt` au chargement.
+
 ### Fichiers `.rudo` (sauvegarde / import)
 
 Dans **Paramètres → Général → Configuration**, deux boutons seulement :
@@ -587,7 +667,7 @@ Dans **Paramètres → Général → Configuration**, deux boutons seulement :
 
 | Choix | Contenu |
 | --- | --- |
-| Style graphique uniquement | apparence et préférences : thème, couleurs personnalisées (`custom_bg`, `custom_bg2`, `custom_gradient`), niveau (`dock_level`), indicateur d'application en cours (`indicator_style`, `indicator_side`), réglages par écran (`screens` : écrans cochés, position et 4 coins de chaque écran), opacité, taille / zoom / rayon / espacement des icônes, fond des icônes + couleur de plaque (`icon_plates`, `plate_color`), agrandissement au survol, marge, auto-masquage + délai, nom au survol (`show_labels`), noms dans les dossiers (`group_labels`), mode lanceur uniquement (`launcher_only`), verrouillage, démarrage avec Windows, langue |
+| Style graphique uniquement | apparence et préférences : thème, couleurs personnalisées (`custom_bg`, `custom_bg2`, `custom_gradient`), niveau (`dock_level`), indicateur d'application en cours (`indicator_style`, `indicator_side`), réglages par écran (`screens` : écrans cochés, position et 4 coins de chaque écran), opacité, taille / zoom / rayon / espacement des icônes (communs ou propres à chaque écran : `shared_icons`, `screen_icons`), fond des icônes + couleur de plaque (`icon_plates`, `plate_color`), agrandissement au survol, marge, auto-masquage + délai, masquage complet (`auto_hide_full`) et raccourci d'affichage (`show_hotkey`), nom au survol (`show_labels`), noms dans les dossiers (`group_labels`), mode lanceur uniquement (`launcher_only`), verrouillage, démarrage avec Windows, langue |
 | Applications et ordre uniquement | liste des éléments du dock et leur ordre (chemins, noms, arguments, icônes personnalisées). En mode « une liste par écran », la sauvegarde exporte la liste de l'écran en cours de réglage ; l'import remplace la liste commune et celle de chaque écran |
 | Tout | les deux sections |
 
@@ -618,7 +698,8 @@ Valeurs de cette configuration : dock **en haut** de l'écran (coins arrondis 20
 détecté est réactivé automatiquement), icônes **50 px**, zoom **1,8** (rayon 3 icônes),
 espacement 10 px, marge 0, noms masqués, verrouillage désactivé, thème **Sombre**, opacité
 **0,5**, niveau arrière-plan, indicateur aucun côté bord, « Démarrer avec Windows » coché,
-`launcher_only` coché, applications partagées, langue français. Éléments (18) : bouton
+`launcher_only` coché, applications et réglages d'icônes partagés, masquage complet
+désactivé avec raccourci `win+alt`, langue français. Éléments (18) : bouton
 **Menu Démarrer**, séparateur, Explorateur, Bloc-notes, Calculatrice, Paint, Outil Capture
 d'écran, Microsoft Store, Caméra, Terminal, Gestionnaire des tâches, Sécurité Windows,
 Paramètres, Panneau de configuration, groupe **« Windows App »** (12 applications),
@@ -632,17 +713,20 @@ l'icône de l'exécutable viennent de `assets/rustdock.png` / `assets/rustdock.i
 
 ### Numérotation des versions
 
-Les versions suivent le schéma **`majeur.mineur.correctif`** (par exemple `0.0.2`) :
+Les versions suivent le schéma **`majeur.mineur.correctif`** (par exemple `0.0.3`) :
 
 - le **premier** chiffre change sur décision de l'auteur pour une version majeure ;
 - le **deuxième** pour une version mineure ;
-- le **troisième** avance **à chaque publication** (version actuelle : `0.0.2`).
+- le **troisième** avance **à chaque publication** (version actuelle : `0.0.3`).
 
 Historique : `0.0.1` = création du dépôt GitHub ; `0.0.2` = configuration par défaut
 embarquée, logo France-OPG, mises à jour GitHub, captures et setup d'installation / mise à
-jour.
+jour ; `0.0.3` = paramètres toujours au-dessus du dock, réglages d'icônes par écran,
+réorganisation par poignée dans l'onglet Applications, masquage complet avec raccourci
+clavier global (Win + Alt par défaut, personnalisable) et mise à jour silencieuse du setup
+0.0.2.
 
-La version est définie dans `Cargo.toml` (`version = "0.0.2"`). Elle est affichée par
+La version est définie dans `Cargo.toml` (`version = "0.0.3"`). Elle est affichée par
 `--version`, dans l'onglet À propos, et dans les propriétés Windows de l'exécutable et du
 setup (`build.rs` remplit `FileVersion` / `ProductVersion`, `CompanyName` = France-OPG).
 
@@ -717,7 +801,7 @@ Build Tools (éditeur de liens MSVC + Windows SDK).
 
 ```powershell
 cargo build --release     # -> target\release\rustdock.exe (~2,6 Mo) + rustdock-setup.exe (stub)
-cargo test                # 68 tests unitaires (65 application + 3 setup)
+cargo test                # 78 tests unitaires (75 application + 3 setup)
 tools\build-setup.ps1     # tests + build + dist\RustDock.exe + dist\RustDock-Setup-<version>.exe
 ```
 
@@ -725,7 +809,13 @@ Tests unitaires : configuration, `.rudo`, migration par écran, coins indépenda
 personnalisé + alias aero/aurora, mode lanceur et noms dans les dossiers, limites
 taille/espacement à l'écran, niveau du dock, indicateur d'application
 (styles/positions/géométrie), applications partagées/indépendantes (bascule sans perte,
-groupes multiples, séparateurs, horloge et menu Démarrer conservés), groupes, séparateurs,
+groupes multiples, séparateurs, horloge et menu Démarrer conservés), réglages d'icônes
+partagés ou par écran (portée, bascule, géométrie par écran avec le nombre réel d'éléments),
+raccourci clavier global (analyse, forme canonique, libellés FR/EN, valeurs invalides),
+masquage complet (pas de zone de révélation au bord, dock révélé au clavier qui reste
+affiché jusqu'au premier survol puis se remasque), poignées de réordonnancement de
+l'onglet Applications (hit-test, disposition, décalage icône/texte) et raccourci dans
+l'onglet Général, groupes, séparateurs,
 horloge/menu Démarrer (éléments spéciaux), configuration par défaut embarquée
 (conf-default.rudo, adaptation %APPDATA%), boîte d'édition, recherche (accents/apostrophes)
 et barres de défilement de la boîte Ajouter, sélecteur de couleur intégré (HSV,
@@ -770,7 +860,13 @@ src/
   main.rs       point d'entrée, arguments CLI (dont --after-update <pid>, interne aux mises à jour), sous-système fenêtre
   app.rs        App : boucle de messages Win32, wndproc, tray, menus, souris, config, timers,
                 un dock par écran sélectionné (dock principal + docks secondaires), niveau
-                z-order (arrière plan / premier plan), applications par dock ou partagées,
+                z-order (arrière plan / premier plan) et paramètres toujours au-dessus du dock
+                (topmost en niveau « Au premier plan »), applications par dock ou partagées,
+                réglages d'icônes par dock (géométrie et animation avec les valeurs de
+                l'écran), glisser-déposer de réordonnancement dans la liste Applications
+                (poignée, échange en direct, capture souris), crochet clavier global
+                WH_KEYBOARD_LL pour le raccourci d'affichage du masquage complet (défaut
+                Win + Alt) et la capture d'une nouvelle combinaison dans les paramètres,
                 boîtes Modifier l'application / le groupe (saisie clavier, collage), groupes
                 personnalisés (icône de dossier composée, menu layered thémé comme le dock,
                 ancré selon le bord, crochet souris global WH_MOUSE_LL pour le survol/clic
@@ -813,7 +909,10 @@ src/
   settings.rs   fenêtre de paramètres classique : 6 onglets, layout, hit-testing, rendu,
                 sliders (dont 4 coins par écran), cases à cocher des écrans, niveau du dock,
                 styles et côté de l'indicateur d'application, modes Applications
-                (partout / par écran + chips), actions engrenage / croix,
+                (partout / par écran + chips), poignées de réordonnancement et actions
+                engrenage / croix, modes Icône (mêmes partout / par écran + chips, écran
+                indépendant de Position / Style), masquage complet + champ du raccourci
+                d'affichage (capture en attente),
                 boîte d'édition (champs texte, icône, liste d'enfants d'un groupe), boîte
                 Ajouter avec barre de recherche et compteur de résultats, barres de défilement
                 cliquables/glissables (piste + pouce), sélecteur de couleur intégré (modal
@@ -846,11 +945,14 @@ src/
   layered.rs    DIB 32 bits persistant + UpdateLayeredWindow
   config.rs     Config / DockItem (dont enfants d'un groupe, séparateurs, horloge, menu
                 Démarrer) / Language / Theme / DockLevel / IndicatorStyle / IndicatorSide /
-                ScreenSetting / ScreenApps / RudoFile (serde), items + disabled_items,
+                ScreenSetting / ScreenApps / IconSettings / ScreenIcons / Hotkey / RudoFile
+                (serde), items + disabled_items,
                 configuration par défaut embarquée (DEFAULT_RUDO = assets/conf-default.rudo,
                 default_config(), adaptation des chemins %APPDATA%), réglages par écran
-                (position, 4 coins, affichage), listes d'applications par écran, migration
-                des anciennes configs, export & import .rudo, sauvegarde
+                (position, 4 coins, affichage), listes d'applications par écran, réglages
+                d'icônes partagés ou par écran (icons_scoped, set_icon_field_scoped,
+                bascules), raccourci clavier global (Hotkey : analyse, forme canonique,
+                libellés), migration des anciennes configs, export & import .rudo, sauvegarde
   util.rs       chaînes larges, sélection FR/EN, interpolation, journal
 build.rs        ressources Windows : icône assets/rustdock.ico, version (FileVersion /
                 ProductVersion) et éditeur France-OPG (application et setup)
@@ -890,16 +992,26 @@ exécutable, un raccourci, un dossier, un emplacement shell ou une application d
 dock et de savoir laquelle est au premier plan. Les fenêtres outil, cloaked (UWP en
 arrière-plan) et les hôtes système sont ignorés.
 
-## Limites connues (v0.0.2)
+## Limites connues (v0.0.3)
 
-- **Multi-écrans** : l'affichage, la position, l'arrondi des 4 coins et la liste
-  d'applications (en mode « Une liste par écran ») sont indépendants par écran ; les autres
-  réglages (taille et zoom des icônes, thème, opacité, marge, niveau, auto-masquage…)
-  restent communs à tous les écrans. Les écrans sont détectés au démarrage et lors d'un
-  changement d'affichage (branchement / résolution) ; un écran débranché garde ses réglages
-  et ses applications pour le jour où il est rebranché. Les chips Écran 1 / 2 / 3… des
-  onglets Style et Applications affichent jusqu'à 5 écrans (au-delà, les réglages restent
-  modifiables dans `config.json`).
+- **Multi-écrans** : l'affichage, la position, l'arrondi des 4 coins, la liste
+  d'applications (en mode « Une liste par écran ») et les réglages d'icônes — taille, zoom
+  au survol, rayon du zoom, espacement (en mode « Icônes différentes selon l'écran ») — sont
+  indépendants par écran ; les autres réglages (thème, opacité, marge, niveau, auto-masquage,
+  indicateur…) restent communs à tous les écrans. Les écrans sont détectés au démarrage et
+  lors d'un changement d'affichage (branchement / résolution) ; un écran débranché garde ses
+  réglages, ses applications et ses réglages d'icônes pour le jour où il est rebranché. Les
+  chips Écran 1 / 2 / 3… des onglets Style, Applications et Icône affichent jusqu'à 5 écrans
+  (au-delà, les réglages restent modifiables dans `config.json`).
+- **Masquage complet et raccourci global** : le raccourci d'affichage est détecté par un
+  crochet clavier bas niveau (`WH_KEYBOARD_LL`), installé uniquement quand « Masquer
+  automatiquement » et « Cacher complètement le dock » sont cochés ; il fonctionne donc avec
+  une combinaison de modificateurs seuls comme `Win + Alt` (sans touche supplémentaire). Il
+  n'est pas déclaré auprès de Windows (`RegisterHotKey`), aucun conflit n'est signalé : une
+  combinaison déjà prise par une autre application peut déclencher les deux. Pendant la
+  saisie d'un nouveau raccourci, les touches sont avalées par RustDock jusqu'à la combinaison
+  valide ou Échap. Le masquage complet n'a pas de zone de rappel au bord de l'écran : si le
+  dock est caché, il faut le raccourci pour le revoir (ou rouvrir les paramètres).
 - **Applications en mode indépendant** : chaque écran a sa propre liste ; pour déplacer une
   application d'un dock à l'autre, la retirer avec la croix sur le premier écran puis
   l'ajouter sur le second (ou utiliser « Mêmes applications partout » pour partager la même
@@ -952,9 +1064,9 @@ arrière-plan) et les hôtes système sont ignorés.
 ## Feuille de route
 
 - Aperçus de fenêtres au survol (miniatures DWM) et sélection fenêtre par fenêtre.
-- Réglages par écran étendus (taille des icônes, thème et opacité par moniteur).
+- Réglages par écran étendus (thème et opacité par moniteur).
 - Éditeur d'arguments / dossier de travail dans la boîte « Modifier l'application ».
-- Lanceur clavier (recherche d'applications) et raccourci global d'affichage.
+- Lanceur clavier (recherche d'applications).
 - Molette sur une icône : volume par application ou cycle de fenêtres.
 - Thèmes personnalisés (fichiers JSON/CSS-like) et fond réellement flouté.
 - Publication Microsoft Store (le setup EXE est disponible depuis la 0.0.2).

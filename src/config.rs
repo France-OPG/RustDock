@@ -183,6 +183,327 @@ pub struct ScreenApps {
     pub items: Vec<DockItem>,
 }
 
+/// Réglages d'icônes (taille, zoom, rayon du zoom, espacement) : communs à tous les
+/// écrans ou propres à un écran selon `Config::shared_icons`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IconSettings {
+    /// Taille des icônes au repos, en pixels logiques.
+    pub icon_size: f32,
+    /// Facteur de zoom maximal sous le curseur.
+    pub zoom: f32,
+    /// Rayon d'influence du zoom, en multiples de la taille d'icône.
+    pub zoom_radius: f32,
+    /// Espace entre les icônes, en pixels logiques.
+    pub spacing: f32,
+}
+
+impl Default for IconSettings {
+    fn default() -> Self {
+        Self {
+            icon_size: 54.0,
+            zoom: 1.85,
+            zoom_radius: 2.5,
+            spacing: 10.0,
+        }
+    }
+}
+
+impl IconSettings {
+    pub fn sanitized(mut self) -> Self {
+        self.icon_size = self.icon_size.clamp(28.0, 128.0);
+        self.zoom = self.zoom.clamp(1.0, 3.0);
+        self.zoom_radius = self.zoom_radius.clamp(1.0, 5.0);
+        self.spacing = self.spacing.clamp(0.0, 40.0);
+        self
+    }
+
+    /// Icône réellement utilisée sur un dock : réduite si le dock (`n_items` éléments)
+    /// ne tient pas sur la largeur `work_w_logical`.
+    pub fn effective_icon_size(&self, work_w_logical: f32, n_items: usize) -> f32 {
+        let n = n_items.max(1) as f32;
+        let available = work_w_logical - 2.0 * 12.0 - 2.0 * 14.0 - 2.0 * 28.0 - (n - 1.0) * self.spacing;
+        (available / n).min(self.icon_size).max(20.0)
+    }
+}
+
+/// Réglages d'icônes propres à un écran (mode « icônes différentes selon l'écran »).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenIcons {
+    /// Nom de périphérique Windows, ex. `\\.\DISPLAY1`.
+    pub device: String,
+    pub icon_size: f32,
+    pub zoom: f32,
+    pub zoom_radius: f32,
+    pub spacing: f32,
+}
+
+impl Default for ScreenIcons {
+    fn default() -> Self {
+        let d = IconSettings::default();
+        Self {
+            device: String::new(),
+            icon_size: d.icon_size,
+            zoom: d.zoom,
+            zoom_radius: d.zoom_radius,
+            spacing: d.spacing,
+        }
+    }
+}
+
+impl ScreenIcons {
+    pub fn from_settings(device: &str, s: IconSettings) -> Self {
+        Self {
+            device: device.to_string(),
+            icon_size: s.icon_size,
+            zoom: s.zoom,
+            zoom_radius: s.zoom_radius,
+            spacing: s.spacing,
+        }
+    }
+
+    pub fn settings(&self) -> IconSettings {
+        IconSettings {
+            icon_size: self.icon_size,
+            zoom: self.zoom,
+            zoom_radius: self.zoom_radius,
+            spacing: self.spacing,
+        }
+    }
+
+    fn sanitize(&mut self) {
+        let s = self.settings().sanitized();
+        self.icon_size = s.icon_size;
+        self.zoom = s.zoom;
+        self.zoom_radius = s.zoom_radius;
+        self.spacing = s.spacing;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Raccourci clavier global (afficher / masquer le dock caché complètement)
+// ---------------------------------------------------------------------------
+
+pub const DEFAULT_SHOW_HOTKEY: &str = "win+alt";
+
+pub const HK_CTRL: u8 = 1;
+pub const HK_ALT: u8 = 2;
+pub const HK_SHIFT: u8 = 4;
+pub const HK_WIN: u8 = 8;
+
+fn default_show_hotkey() -> String {
+    DEFAULT_SHOW_HOTKEY.to_string()
+}
+
+/// Code virtuel Windows d'une touche parmi celles acceptées pour un raccourci.
+pub fn hotkey_key_from_token(t: &str) -> Option<u16> {
+    let t = t.trim().to_ascii_lowercase();
+    let mut chars = t.chars();
+    let first = chars.next()?;
+    if chars.next().is_none() {
+        if first.is_ascii_alphabetic() {
+            return Some(first.to_ascii_uppercase() as u16); // VK_A..VK_Z (0x41..=0x5A)
+        }
+        if first.is_ascii_digit() {
+            return Some(first as u16); // VK_0..VK_9 (0x30..=0x39)
+        }
+    }
+    if let Some(rest) = t.strip_prefix('f') {
+        if let Ok(n) = rest.parse::<u16>() {
+            if (1..=24).contains(&n) {
+                return Some(0x70 + n - 1); // VK_F1..VK_F24
+            }
+        }
+    }
+    match t.as_str() {
+        "space" | "espace" => Some(0x20),
+        "tab" => Some(0x09),
+        "left" | "gauche" => Some(0x25),
+        "up" | "haut" => Some(0x26),
+        "right" | "droite" => Some(0x27),
+        "down" | "bas" => Some(0x28),
+        "home" | "origine" | "orig" | "debut" => Some(0x24),
+        "end" | "fin" => Some(0x23),
+        "pageup" | "pgup" | "page_up" => Some(0x21),
+        "pagedown" | "pgdn" | "page_down" => Some(0x22),
+        "insert" | "inser" | "ins" | "inser." => Some(0x2D),
+        "delete" | "del" | "suppr" | "suppr." => Some(0x2E),
+        _ => None,
+    }
+}
+
+/// Jeton canonique (pour `config.json`) d'une touche non modificatrice.
+pub fn hotkey_key_token(vk: u16) -> Option<String> {
+    match vk {
+        0x41..=0x5A => Some(((vk as u8) as char).to_ascii_lowercase().to_string()),
+        0x30..=0x39 => Some(((vk as u8) as char).to_string()),
+        0x70..=0x87 => Some(format!("f{}", vk - 0x70 + 1)),
+        0x20 => Some("space".to_string()),
+        0x09 => Some("tab".to_string()),
+        0x25 => Some("left".to_string()),
+        0x26 => Some("up".to_string()),
+        0x27 => Some("right".to_string()),
+        0x28 => Some("down".to_string()),
+        0x24 => Some("home".to_string()),
+        0x23 => Some("end".to_string()),
+        0x21 => Some("pageup".to_string()),
+        0x22 => Some("pagedown".to_string()),
+        0x2D => Some("insert".to_string()),
+        0x2E => Some("delete".to_string()),
+        _ => None,
+    }
+}
+
+/// Libellé lisible d'une touche non modificatrice (« D », « F9 », « Espace »…).
+pub fn hotkey_key_label(vk: u16, lang: Language) -> Option<String> {
+    let pick = crate::util::pick;
+    match vk {
+        0x41..=0x5A => Some(((vk as u8) as char).to_string()),
+        0x30..=0x39 => Some(((vk as u8) as char).to_string()),
+        0x70..=0x87 => Some(format!("F{}", vk - 0x70 + 1)),
+        0x20 => Some(pick(lang, "Espace", "Space").to_string()),
+        0x09 => Some("Tab".to_string()),
+        0x25 => Some("←".to_string()),
+        0x26 => Some("↑".to_string()),
+        0x27 => Some("→".to_string()),
+        0x28 => Some("↓".to_string()),
+        0x24 => Some(pick(lang, "Origine", "Home").to_string()),
+        0x23 => Some(pick(lang, "Fin", "End").to_string()),
+        0x21 => Some(pick(lang, "Page préc.", "Page Up").to_string()),
+        0x22 => Some(pick(lang, "Page suiv.", "Page Down").to_string()),
+        0x2D => Some(pick(lang, "Inser", "Insert").to_string()),
+        0x2E => Some(pick(lang, "Suppr", "Delete").to_string()),
+        _ => None,
+    }
+}
+
+/// Raccourci clavier global : modificateurs (Ctrl, Alt, Maj, Win) et éventuellement
+/// une touche non modificatrice. Sans touche, il faut au moins deux modificateurs
+/// (par défaut `Win + Alt`) ; avec une touche, au moins un modificateur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hotkey {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+    /// Code virtuel Windows (touche non modificatrice), ou `None` (modificateurs seuls).
+    pub key: Option<u16>,
+}
+
+impl Hotkey {
+    pub fn modifier_bits(&self) -> u8 {
+        (if self.ctrl { HK_CTRL } else { 0 })
+            | (if self.alt { HK_ALT } else { 0 })
+            | (if self.shift { HK_SHIFT } else { 0 })
+            | (if self.win { HK_WIN } else { 0 })
+    }
+
+    pub fn modifiers_count(&self) -> u32 {
+        self.ctrl as u32 + self.alt as u32 + self.shift as u32 + self.win as u32
+    }
+
+    pub fn valid(&self) -> bool {
+        match self.key {
+            Some(vk) => self.modifiers_count() >= 1 && hotkey_key_token(vk).is_some(),
+            None => self.modifiers_count() >= 2,
+        }
+    }
+
+    /// Vrai si `bits` contient tous les modificateurs requis.
+    pub fn matches_modifiers(&self, bits: u8) -> bool {
+        (bits & self.modifier_bits()) == self.modifier_bits()
+    }
+
+    pub fn parse(input: &str) -> Option<Self> {
+        let s = input.trim();
+        if s.is_empty() {
+            return None;
+        }
+        let (mut ctrl, mut alt, mut shift, mut win) = (false, false, false, false);
+        let mut key: Option<u16> = None;
+        for raw in s.split('+') {
+            let t = raw.trim().to_ascii_lowercase();
+            if t.is_empty() {
+                continue;
+            }
+            match t.as_str() {
+                "win" | "windows" | "super" | "meta" => win = true,
+                "ctrl" | "control" | "ctl" => ctrl = true,
+                "alt" => alt = true,
+                "shift" | "maj" => shift = true,
+                _ => {
+                    let vk = hotkey_key_from_token(&t)?;
+                    if let Some(prev) = key {
+                        if prev != vk {
+                            return None;
+                        }
+                    }
+                    key = Some(vk);
+                }
+            }
+        }
+        let hk = Hotkey {
+            ctrl,
+            alt,
+            shift,
+            win,
+            key,
+        };
+        if hk.valid() {
+            Some(hk)
+        } else {
+            None
+        }
+    }
+
+    /// Forme canonique enregistrée dans `config.json` (ex. `win+alt`, `ctrl+alt+d`).
+    pub fn canonical(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if self.win {
+            parts.push("win".to_string());
+        }
+        if self.ctrl {
+            parts.push("ctrl".to_string());
+        }
+        if self.alt {
+            parts.push("alt".to_string());
+        }
+        if self.shift {
+            parts.push("shift".to_string());
+        }
+        if let Some(vk) = self.key {
+            if let Some(t) = hotkey_key_token(vk) {
+                parts.push(t);
+            }
+        }
+        parts.join("+")
+    }
+
+    /// Libellé affiché dans les paramètres (ex. « Win + Alt », « Ctrl + Alt + D »).
+    pub fn display(&self, lang: Language) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if self.win {
+            parts.push("Win".to_string());
+        }
+        if self.ctrl {
+            parts.push("Ctrl".to_string());
+        }
+        if self.alt {
+            parts.push("Alt".to_string());
+        }
+        if self.shift {
+            parts.push(crate::util::pick(lang, "Maj", "Shift").to_string());
+        }
+        if let Some(vk) = self.key {
+            if let Some(l) = hotkey_key_label(vk, lang) {
+                parts.push(l);
+            }
+        }
+        parts.join(" + ")
+    }
+}
+
 /// Parse une couleur `#rrggbb` (ou `rrggbb`) en [r, g, b].
 pub fn parse_hex_color(s: &str) -> Option<[u8; 3]> {
     let h = s.trim().trim_start_matches('#');
@@ -372,14 +693,21 @@ pub struct Config {
     /// Listes d'applications indépendantes par écran (utilisées si `shared_apps` = false).
     #[serde(default)]
     pub screen_apps: Vec<ScreenApps>,
+    /// `true` : les mêmes réglages d'icônes sur tous les écrans (défaut).
+    /// `false` : chaque écran a ses propres réglages (`screen_icons`).
+    #[serde(default = "default_true")]
+    pub shared_icons: bool,
+    /// Réglages d'icônes indépendants par écran (utilisés si `shared_icons` = false).
+    #[serde(default)]
+    pub screen_icons: Vec<ScreenIcons>,
 
-    /// Taille des icônes au repos, en pixels logiques.
+    /// Taille des icônes au repos, en pixels logiques (mode « mêmes icônes partout »).
     pub icon_size: f32,
-    /// Facteur de zoom maximal sous le curseur.
+    /// Facteur de zoom maximal sous le curseur (mode « mêmes icônes partout »).
     pub zoom: f32,
-    /// Rayon d'influence du zoom, en multiples de la taille d'icône.
+    /// Rayon d'influence du zoom, en multiples de la taille d'icône (mode partagé).
     pub zoom_radius: f32,
-    /// Espace entre les icônes, en pixels logiques.
+    /// Espace entre les icônes, en pixels logiques (mode partagé).
     pub spacing: f32,
     /// Marge entre le dock et le bord de la zone de travail.
     pub edge_margin: f32,
@@ -410,6 +738,13 @@ pub struct Config {
 
     pub auto_hide: bool,
     pub auto_hide_delay_ms: u32,
+    /// Masquage automatique complet : le dock et la poignée de révélation disparaissent,
+    /// seul le raccourci clavier global `show_hotkey` le fait réapparaître.
+    #[serde(default)]
+    pub auto_hide_full: bool,
+    /// Raccourci clavier global d'affichage du dock caché (ex. `win+alt`, `ctrl+alt+d`).
+    #[serde(default = "default_show_hotkey")]
+    pub show_hotkey: String,
     /// Nom de l'application dans une bulle au survol des icônes du dock.
     pub show_labels: bool,
     /// Afficher aussi le nom des applications dans le menu d'un groupe (sinon icônes seules).
@@ -454,6 +789,8 @@ impl Default for Config {
             disabled_items: Vec::new(),
             shared_apps: true,
             screen_apps: Vec::new(),
+            shared_icons: true,
+            screen_icons: Vec::new(),
             icon_size: 54.0,
             zoom: 1.85,
             zoom_radius: 2.5,
@@ -469,6 +806,8 @@ impl Default for Config {
             indicator_side: IndicatorSide::Inner,
             auto_hide: false,
             auto_hide_delay_ms: 650,
+            auto_hide_full: false,
+            show_hotkey: default_show_hotkey(),
             show_labels: true,
             group_labels: false,
             lock_items: false,
@@ -494,6 +833,12 @@ impl Config {
         self.edge_margin = self.edge_margin.clamp(0.0, 200.0);
         self.background_opacity = self.background_opacity.clamp(0.2, 1.0);
         self.auto_hide_delay_ms = self.auto_hide_delay_ms.clamp(100, 5000);
+        for si in &mut self.screen_icons {
+            si.sanitize();
+        }
+        self.show_hotkey = Hotkey::parse(&self.show_hotkey)
+            .map(|h| h.canonical())
+            .unwrap_or_else(default_show_hotkey);
         for s in &mut self.screens {
             for i in 0..4 {
                 let v = s.radius(i).clamp(0.0, MAX_CORNER_RADIUS);
@@ -899,11 +1244,116 @@ impl Config {
         }
     }
 
-    /// Icône réellement utilisée : réduite si le dock ne tient pas sur l'écran.
+    // -----------------------------------------------------------------------
+    // Réglages d'icônes : mêmes partout ou différents par écran
+    // -----------------------------------------------------------------------
+
+    pub fn icons_global(&self) -> IconSettings {
+        IconSettings {
+            icon_size: self.icon_size,
+            zoom: self.zoom,
+            zoom_radius: self.zoom_radius,
+            spacing: self.spacing,
+        }
+    }
+
+    pub fn set_icons_global(&mut self, icons: IconSettings) {
+        let s = icons.sanitized();
+        self.icon_size = s.icon_size;
+        self.zoom = s.zoom;
+        self.zoom_radius = s.zoom_radius;
+        self.spacing = s.spacing;
+    }
+
+    pub fn screen_icons_index(&self, device: &str) -> Option<usize> {
+        self.screen_icons
+            .iter()
+            .position(|a| a.device.eq_ignore_ascii_case(device))
+    }
+
+    /// Crée les réglages d'icônes manquants pour les écrans détectés (copie des réglages
+    /// communs) ; sans effet en mode « mêmes icônes partout ».
+    pub fn ensure_screen_icons(&mut self, devices: &[String]) {
+        if self.shared_icons {
+            return;
+        }
+        let base = self.icons_global();
+        for d in devices {
+            if self.screen_icons_index(d).is_none() {
+                self.screen_icons
+                    .push(ScreenIcons::from_settings(d, base));
+            }
+        }
+    }
+
+    /// Passe en mode « icônes différentes selon l'écran » : chaque écran reçoit une copie
+    /// des réglages communs actuels (comme pour les listes d'applications).
+    pub fn enable_independent_icons(&mut self, devices: &[String]) {
+        let base = self.icons_global();
+        for d in devices {
+            match self.screen_icons_index(d) {
+                Some(i) => self.screen_icons[i] = ScreenIcons::from_settings(d, base),
+                None => self
+                    .screen_icons
+                    .push(ScreenIcons::from_settings(d, base)),
+            }
+        }
+        self.shared_icons = false;
+    }
+
+    /// Revient au mode « mêmes icônes partout » : les réglages de l'écran `from_device`
+    /// deviennent les réglages communs.
+    pub fn enable_shared_icons(&mut self, from_device: &str) {
+        if !self.shared_icons {
+            let chosen = self.icons_scoped(from_device);
+            self.set_icons_global(chosen);
+        }
+        self.shared_icons = true;
+    }
+
+    /// Réglages d'icônes effectifs pour l'écran `device`.
+    pub fn icons_scoped(&self, device: &str) -> IconSettings {
+        if self.shared_icons {
+            return self.icons_global();
+        }
+        match self.screen_icons_index(device) {
+            Some(i) => self.screen_icons[i].settings(),
+            None => self.icons_global(),
+        }
+    }
+
+    /// Applique des réglages d'icônes à la portée `device` (commun ou écran selon le mode).
+    pub fn set_icons_scoped(&mut self, device: &str, icons: IconSettings) {
+        let s = icons.sanitized();
+        if self.shared_icons {
+            self.set_icons_global(s);
+            return;
+        }
+        self.ensure_screen_icons(&[device.to_string()]);
+        if let Some(i) = self.screen_icons_index(device) {
+            self.screen_icons[i] = ScreenIcons::from_settings(device, s);
+        }
+    }
+
+    /// Modifie un seul champ d'icônes (0 = taille, 1 = zoom, 2 = rayon, 3 = espacement)
+    /// pour la portée `device`.
+    pub fn set_icon_field_scoped(&mut self, device: &str, field: usize, value: f32) {
+        let mut icons = self.icons_scoped(device);
+        match field {
+            0 => icons.icon_size = value,
+            1 => icons.zoom = value,
+            2 => icons.zoom_radius = value,
+            _ => icons.spacing = value,
+        }
+        self.set_icons_scoped(device, icons);
+    }
+
+    /// Icône réellement utilisée (réglages communs) : réduite si le dock ne tient pas
+    /// sur l'écran.
+    #[allow(dead_code)]
     pub fn effective_icon_size(&self, work_w_logical: f32) -> f32 {
-        let n = self.items.len().max(1) as f32;
-        let available = work_w_logical - 2.0 * 12.0 - 2.0 * 14.0 - 2.0 * 28.0 - (n - 1.0) * self.spacing;
-        (available / n).min(self.icon_size).max(20.0)
+        self.icons_global()
+            .effective_icon_size(work_w_logical, self.items.len())
     }
 }
 
@@ -1031,6 +1481,16 @@ pub struct RudoStyle {
     pub position: DockPosition,
     pub auto_hide: bool,
     pub auto_hide_delay_ms: u32,
+    /// Masquage complet (poignée comprise) + raccourci clavier global d'affichage.
+    #[serde(default)]
+    pub auto_hide_full: bool,
+    #[serde(default = "default_show_hotkey")]
+    pub show_hotkey: String,
+    /// Icônes communes à tous les écrans ou propres à chaque écran.
+    #[serde(default = "default_true")]
+    pub shared_icons: bool,
+    #[serde(default)]
+    pub screen_icons: Vec<ScreenIcons>,
     pub show_labels: bool,
     pub lock_items: bool,
     pub theme: Theme,
@@ -1101,6 +1561,10 @@ impl Config {
             position,
             auto_hide: self.auto_hide,
             auto_hide_delay_ms: self.auto_hide_delay_ms,
+            auto_hide_full: self.auto_hide_full,
+            show_hotkey: self.show_hotkey.clone(),
+            shared_icons: self.shared_icons,
+            screen_icons: self.screen_icons.clone(),
             show_labels: self.show_labels,
             lock_items: self.lock_items,
             theme: self.theme,
@@ -1132,6 +1596,10 @@ impl Config {
         self.position = s.position;
         self.auto_hide = s.auto_hide;
         self.auto_hide_delay_ms = s.auto_hide_delay_ms;
+        self.auto_hide_full = s.auto_hide_full;
+        self.show_hotkey = s.show_hotkey.clone();
+        self.shared_icons = s.shared_icons;
+        self.screen_icons = s.screen_icons.clone();
         self.show_labels = s.show_labels;
         self.lock_items = s.lock_items;
         self.theme = s.theme;
@@ -1902,5 +2370,152 @@ mod tests {
         let app = item("a.exe");
         assert!(app.children.is_none());
         assert!(!serde_json::to_string(&app).unwrap().contains("children"));
+    }
+
+    #[test]
+    fn icons_shared_by_default_and_scoped_per_screen() {
+        let mut c = Config::default();
+        assert!(c.shared_icons, "mêmes icônes partout par défaut");
+        assert!(c.screen_icons.is_empty());
+        assert_eq!(c.icons_scoped(r"\\.\DISPLAY1"), c.icons_global());
+
+        // Passage en mode indépendant : chaque écran reçoit une copie des réglages communs.
+        let d1 = r"\\.\DISPLAY1".to_string();
+        let d2 = r"\\.\DISPLAY2".to_string();
+        c.spacing = 14.0;
+        c.enable_independent_icons(&[d1.clone(), d2.clone()]);
+        assert!(!c.shared_icons);
+        assert_eq!(c.screen_icons.len(), 2);
+        assert_eq!(c.icons_scoped(&d1).spacing, 14.0);
+        assert_eq!(c.icons_scoped(&d2).zoom, c.zoom);
+
+        // Modification d'un seul champ sur l'écran 2 uniquement.
+        c.set_icon_field_scoped(&d2, 1, 2.4);
+        c.set_icon_field_scoped(&d1, 3, 4.0);
+        assert!((c.icons_scoped(&d2).zoom - 2.4).abs() < 1e-6);
+        assert!((c.icons_scoped(&d1).zoom - c.zoom).abs() < 1e-6);
+        assert!((c.icons_scoped(&d1).spacing - 4.0).abs() < 1e-6);
+        assert!((c.icons_scoped(&d2).spacing - 14.0).abs() < 1e-6);
+        // Les réglages communs (mode partagé) n'ont pas bougé.
+        assert!((c.zoom - Config::default().zoom).abs() < 1e-6);
+
+        // Un écran inconnu retombe sur les réglages communs (sans être créé par la lecture).
+        assert_eq!(c.icons_scoped(r"\\.\DISPLAY9"), c.icons_global());
+
+        // Sérialisation JSON : les réglages par écran sont conservés.
+        let text = serde_json::to_string(&c).unwrap();
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert!(!back.shared_icons);
+        assert_eq!(back.screen_icons.len(), 2);
+        assert!((back.icons_scoped(&d2).zoom - 2.4).abs() < 1e-6);
+
+        // Retour au mode partagé : les réglages de l'écran choisi deviennent communs.
+        c.enable_shared_icons(&d2);
+        assert!(c.shared_icons);
+        assert!((c.zoom - 2.4).abs() < 1e-6);
+        assert!((c.spacing - 14.0).abs() < 1e-6);
+        assert_eq!(c.icons_scoped(&d1), c.icons_global());
+
+        // ensure_screen_icons n'ajoute rien en mode partagé, complète en mode indépendant.
+        c.ensure_screen_icons(&[r"\\.\DISPLAY3".to_string()]);
+        assert_eq!(c.screen_icons.len(), 2);
+        c.enable_independent_icons(&[d1.clone()]);
+        c.ensure_screen_icons(&[r"\\.\DISPLAY3".to_string()]);
+        assert_eq!(c.screen_icons.len(), 3);
+        assert_eq!(c.icons_scoped(r"\\.\DISPLAY3").zoom, c.zoom);
+    }
+
+    #[test]
+    fn old_json_without_icon_and_hotkey_fields_gets_defaults() {
+        let c: Config = serde_json::from_str(r#"{ "icon_size": 60.0, "theme": "dark" }"#).unwrap();
+        assert!(c.shared_icons);
+        assert!(c.screen_icons.is_empty());
+        assert!(!c.auto_hide_full);
+        assert_eq!(c.show_hotkey, DEFAULT_SHOW_HOTKEY);
+        // Un ancien .rudo sans ces champs se charge aussi avec les valeurs par défaut.
+        let old: RudoStyle = serde_json::from_str(
+            r#"{"icon_size":54.0,"zoom":1.85,"zoom_radius":2.5,"spacing":10.0,"edge_margin":0.0,"position":"bottom","auto_hide":false,"auto_hide_delay_ms":650,"show_labels":true,"lock_items":false,"theme":"dark","background_opacity":0.9,"start_on_login":false,"displays":[]}"#,
+        )
+        .unwrap();
+        assert!(old.shared_icons);
+        assert!(!old.auto_hide_full);
+        assert_eq!(old.show_hotkey, DEFAULT_SHOW_HOTKEY);
+    }
+
+    #[test]
+    fn icon_and_hotkey_style_roundtrip_in_rudo() {
+        let mut c = sample_cfg();
+        c.enable_independent_icons(&[r"\\.\DISPLAY1".to_string(), r"\\.\DISPLAY2".to_string()]);
+        c.set_icon_field_scoped(r"\\.\DISPLAY2", 0, 80.0);
+        c.auto_hide_full = true;
+        c.show_hotkey = "ctrl+shift+f9".into();
+        let doc = make_rudo(&c, true, false);
+        let json = serde_json::to_string(&doc).unwrap();
+        let parsed: RudoFile = serde_json::from_str(&json).unwrap();
+        let mut target = Config::default();
+        let (style, items) = apply_rudo(&mut target, &parsed);
+        assert!(style && !items);
+        assert!(!target.shared_icons);
+        assert_eq!(target.screen_icons.len(), 2);
+        assert!((target.icons_scoped(r"\\.\DISPLAY2").icon_size - 80.0).abs() < 1e-6);
+        assert!(target.auto_hide_full);
+        assert_eq!(target.show_hotkey, "ctrl+shift+f9");
+    }
+
+    #[test]
+    fn hotkey_parse_canonical_display_and_sanitize() {
+        // Défaut : Win + Alt (deux modificateurs, sans touche).
+        let hk = Hotkey::parse("win+alt").unwrap();
+        assert!(hk.valid());
+        assert!(hk.win && hk.alt && !hk.ctrl && !hk.shift && hk.key.is_none());
+        assert_eq!(hk.canonical(), "win+alt");
+        assert_eq!(hk.display(Language::Fr), "Win + Alt");
+        assert_eq!(hk.display(Language::En), "Win + Alt");
+
+        // Touche + modificateur.
+        let hk = Hotkey::parse(" Alt + Ctrl + D ").unwrap();
+        assert_eq!(hk.canonical(), "ctrl+alt+d");
+        assert_eq!(hk.display(Language::Fr), "Ctrl + Alt + D");
+        let hk = Hotkey::parse("maj+win+f9").unwrap();
+        assert_eq!(hk.canonical(), "win+shift+f9");
+        assert_eq!(hk.display(Language::Fr), "Win + Maj + F9");
+        assert_eq!(hk.display(Language::En), "Win + Shift + F9");
+        let hk = Hotkey::parse("ctrl+space").unwrap();
+        assert_eq!(hk.canonical(), "ctrl+space");
+        assert_eq!(hk.display(Language::Fr), "Ctrl + Espace");
+
+        // Combinaisons invalides ou incomplètes.
+        assert!(Hotkey::parse("alt").is_none(), "un seul modificateur sans touche");
+        assert!(Hotkey::parse("d").is_none(), "aucun modificateur");
+        assert!(Hotkey::parse("win+alt+é").is_none());
+        assert!(Hotkey::parse("").is_none());
+        // Deux touches ne sont pas acceptées.
+        assert!(Hotkey::parse("ctrl+a+b").is_none());
+        // Trois modificateurs seuls : valide.
+        assert_eq!(Hotkey::parse("ctrl+alt+shift").unwrap().canonical(), "ctrl+alt+shift");
+        // Touches spéciales.
+        for (txt, canon) in [
+            ("ctrl+pgdn", "ctrl+pagedown"),
+            ("ctrl+page_up", "ctrl+pageup"),
+            ("ctrl+suppr", "ctrl+delete"),
+            ("ctrl+inser", "ctrl+insert"),
+            ("ctrl+orig", "ctrl+home"),
+            ("ctrl+fin", "ctrl+end"),
+            ("ctrl+gauche", "ctrl+left"),
+            ("ctrl+haut", "ctrl+up"),
+            ("ctrl+droite", "ctrl+right"),
+            ("ctrl+bas", "ctrl+down"),
+        ] {
+            assert_eq!(Hotkey::parse(txt).unwrap().canonical(), canon, "{txt}");
+        }
+
+        // sanitize : une valeur invalide revient au raccourci par défaut.
+        let mut c = Config::default();
+        c.show_hotkey = "n'importe quoi".into();
+        c.sanitize();
+        assert_eq!(c.show_hotkey, DEFAULT_SHOW_HOTKEY);
+        c.show_hotkey = "Shift+CTRL+F1".into();
+        c.sanitize();
+        assert_eq!(c.show_hotkey, "ctrl+shift+f1");
     }
 }

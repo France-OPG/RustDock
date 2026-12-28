@@ -99,6 +99,11 @@ pub struct Geometry {
     pub indicator_inner: bool,
     /// Épaisseur de la bande réservée à l'indicateur (0 si aucun indicateur).
     pub indicator_band: f32,
+    /// Réglages d'icônes effectifs de ce dock (propres à son écran si le mode
+    /// « icônes différentes selon l'écran » est actif).
+    pub spacing: f32,
+    pub zoom: f32,
+    pub zoom_radius: f32,
     pub edge: DockPosition,
 }
 
@@ -134,6 +139,9 @@ pub struct Dock {
     pub drag: Option<DragState>,
     pub reveal: f32,
     pub inside: bool,
+    /// Dock affiché par le raccourci clavier (masquage complet) : reste visible tant que
+    /// le curseur ne l'a pas survolé, puis le masquage automatique reprend son cours.
+    pub hotkey_revealed: bool,
     pub hide_at: Option<Instant>,
     pub surface: Option<LayeredSurface>,
     pub canvas: Option<Pixmap>,
@@ -165,6 +173,9 @@ impl Dock {
                 u_indicator: SHADOW_BOTTOM + PAD_BOTTOM,
                 indicator_inner: true,
                 indicator_band: 0.0,
+                spacing: 10.0,
+                zoom: 1.85,
+                zoom_radius: 2.5,
                 edge: DockPosition::Bottom,
             },
             corner_radii: [
@@ -180,6 +191,7 @@ impl Dock {
             drag: None,
             reveal: 1.0,
             inside: false,
+            hotkey_revealed: false,
             hide_at: None,
             surface: None,
             canvas: None,
@@ -286,9 +298,13 @@ impl Dock {
     pub fn is_interactive_at(&self, cfg: &Config, lx: f32, ly: f32) -> bool {
         let (a, u) = self.to_au(lx, ly);
         if cfg.auto_hide {
-            let (ha, _hu, hw, _hh) = self.handle_rect;
-            if a >= ha - 30.0 && a <= ha + hw + 30.0 && u >= 0.0 && u <= 18.0 {
-                return true;
+            // Masquage complet : aucune zone de révélation au bord, le dock caché n'est
+            // réaffiché que par le raccourci clavier global.
+            if !cfg.auto_hide_full {
+                let (ha, _hu, hw, _hh) = self.handle_rect;
+                if a >= ha - 30.0 && a <= ha + hw + 30.0 && u >= 0.0 && u <= 18.0 {
+                    return true;
+                }
             }
             if self.reveal < 0.35 {
                 return false;
@@ -308,7 +324,7 @@ impl Dock {
     ) -> bool {
         let dt = dt.clamp(0.001, 0.05);
         let seps: Vec<bool> = self.entries.iter().map(|e| e.separator).collect();
-        let slots = compute_slots_for(&self.geo, &self.scales, cfg.spacing, &seps);
+        let slots = compute_slots_for(&self.geo, &self.scales, self.geo.spacing, &seps);
         let active_drag = self.drag.map(|d| d.active).unwrap_or(false);
         let dragging = self.drag.is_some();
 
@@ -321,9 +337,9 @@ impl Dock {
         } else if let Some((lx, ly)) = cursor {
             if interact && self.point_in_dock(lx, ly) {
                 let (a, _u) = self.to_au(lx, ly);
-                hover = slot_at(&slots, a, cfg.spacing);
+                hover = slot_at(&slots, a, self.geo.spacing);
                 if hover.is_some() {
-                    let radius = (cfg.zoom_radius * self.geo.icon_size).max(8.0);
+                    let radius = (self.geo.zoom_radius * self.geo.icon_size).max(8.0);
                     for (i, sl) in slots.iter().enumerate() {
                         // Un séparateur ne grossit jamais et n'a pas de bulle de nom.
                         if seps.get(i).copied().unwrap_or(false) {
@@ -331,7 +347,7 @@ impl Dock {
                         }
                         let q = ((a - sl.center_x).abs() / radius).min(1.0);
                         let bell = (1.0 - q * q).powi(2);
-                        targets[i] = 1.0 + (cfg.zoom - 1.0) * bell;
+                        targets[i] = 1.0 + (self.geo.zoom - 1.0) * bell;
                     }
                 }
             }
@@ -375,12 +391,25 @@ impl Dock {
 
         // Auto-masquage : démarre le compte à rebours dès qu'on est hors du dock,
         // puis glisse le dock hors de l'écran une fois le délai écoulé.
+        if !cfg.auto_hide || !cfg.auto_hide_full {
+            self.hotkey_revealed = false;
+        }
         if !cfg.auto_hide {
             self.hide_at = None;
-        } else if !hold_open && !self.inside && !dragging && self.hide_at.is_none() {
+        } else if !hold_open
+            && !self.inside
+            && !dragging
+            && self.hide_at.is_none()
+            && !self.hotkey_revealed
+        {
             self.hide_at = Some(now + std::time::Duration::from_millis(cfg.auto_hide_delay_ms as u64));
         }
-        let reveal_target = if !cfg.auto_hide || hold_open || self.inside || dragging {
+        let reveal_target = if !cfg.auto_hide
+            || hold_open
+            || self.inside
+            || dragging
+            || self.hotkey_revealed
+        {
             1.0
         } else {
             match self.hide_at {
@@ -424,7 +453,7 @@ impl Dock {
         let u_icon_base = self.geo.u_icon_base;
 
         let seps: Vec<bool> = self.entries.iter().map(|e| e.separator).collect();
-        let slots = compute_slots_for(&self.geo, &self.scales, cfg.spacing, &seps);
+        let slots = compute_slots_for(&self.geo, &self.scales, self.geo.spacing, &seps);
         if slots.is_empty() {
             return;
         }
@@ -528,7 +557,8 @@ impl Dock {
         canvas.fill(Color::TRANSPARENT);
 
         // ---- Poignée de révélation (auto-hide) ----
-        if cfg.auto_hide && reveal < 0.985 {
+        // Pas de poignée en masquage complet : le dock ne revient qu'au raccourci clavier.
+        if cfg.auto_hide && !cfg.auto_hide_full && reveal < 0.985 {
             let a_fade = (1.0 - reveal).clamp(0.0, 1.0).powf(0.7);
             let (ha, hu, hw, hh) = self.handle_rect;
             let (px, py, pw, ph) = map_rect(ha, hu, hw, hh);
@@ -1066,16 +1096,30 @@ pub fn slot_at(slots: &[Slot], a: f32, spacing: f32) -> Option<usize> {
 /// Calcule la géométrie logique d'une fenêtre de dock.
 /// `work_across_logical` = largeur (dock bas/haut) ou hauteur (dock gauche/droite)
 /// de la zone de travail de l'écran ciblé, en pixels logiques.
+#[allow(dead_code)]
 pub fn compute_geometry(cfg: &Config, work_across_logical: f32, edge: DockPosition) -> Geometry {
-    let icon = cfg.effective_icon_size(work_across_logical);
-    let n = cfg.items.len().max(1) as f32;
-    let reserve = n * icon * cfg.zoom
-        + (n - 1.0) * cfg.spacing
+    let icons = cfg.icons_global();
+    compute_geometry_for(cfg, &icons, cfg.items.len(), work_across_logical, edge)
+}
+
+/// Géométrie d'un dock avec les réglages d'icônes (taille, zoom, rayon, espacement)
+/// effectifs de son écran et le nombre réel d'éléments qu'il contient.
+pub fn compute_geometry_for(
+    cfg: &Config,
+    icons: &crate::config::IconSettings,
+    n_items: usize,
+    work_across_logical: f32,
+    edge: DockPosition,
+) -> Geometry {
+    let icon = icons.effective_icon_size(work_across_logical, n_items);
+    let n = n_items.max(1) as f32;
+    let reserve = n * icon * icons.zoom
+        + (n - 1.0) * icons.spacing
         + 2.0 * PAD_X
         + 2.0 * DOCK_EDGE_MARGIN
         + 20.0;
     let across = reserve.min(work_across_logical).max(380.0);
-    let zoom_extra = icon * (cfg.zoom - 1.0) + BOUNCE_LIFT;
+    let zoom_extra = icon * (icons.zoom - 1.0) + BOUNCE_LIFT;
     let label_block = LABEL_GAP + LABEL_H + TOP_MARGIN;
     // Bande réservée à l'indicateur d'application en cours (aucune si style = None).
     let has_ind = cfg.indicator_style != IndicatorStyle::None;
@@ -1109,6 +1153,9 @@ pub fn compute_geometry(cfg: &Config, work_across_logical: f32, edge: DockPositi
         u_indicator,
         indicator_inner: has_ind && inner,
         indicator_band: band,
+        spacing: icons.spacing,
+        zoom: icons.zoom,
+        zoom_radius: icons.zoom_radius,
         edge,
     }
 }
@@ -1127,6 +1174,9 @@ mod tests {
             u_indicator: SHADOW_BOTTOM + PAD_BOTTOM + IND_H * 0.5,
             indicator_inner: false,
             indicator_band: IND_H,
+            spacing: 10.0,
+            zoom: 1.85,
+            zoom_radius: 2.5,
             edge: DockPosition::Bottom,
         }
     }
@@ -1270,6 +1320,9 @@ mod tests {
             u_indicator: SHADOW_BOTTOM + PAD_BOTTOM + 30.0,
             indicator_inner: true,
             indicator_band: IND_H,
+            spacing: 10.0,
+            zoom: 1.85,
+            zoom_radius: 2.5,
             edge: DockPosition::Bottom,
         };
         // Bas : u compte depuis le bas de la fenêtre
@@ -1295,10 +1348,116 @@ mod tests {
             u_indicator: 64.0,
             indicator_inner: true,
             indicator_band: IND_H,
+            spacing: 10.0,
+            zoom: 1.85,
+            zoom_radius: 2.5,
             edge: DockPosition::Left,
         };
         let slots = compute_slots(&g, &[1.0, 1.0, 1.0, 1.0], 10.0);
         assert!((slots[0].center_x - 310.0).abs() < 0.01);
         assert!((slots[3].center_x - 490.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn geometry_uses_scoped_icons_and_actual_item_count() {
+        let mut cfg = Config::default();
+        cfg.items = vec![
+            crate::config::DockItem::new("a.exe", None),
+            crate::config::DockItem::new("b.exe", None),
+        ];
+        let d1 = r"\\.\DISPLAY1".to_string();
+        let d2 = r"\\.\DISPLAY2".to_string();
+        cfg.enable_independent_icons(&[d1.clone(), d2.clone()]);
+        cfg.set_icons_scoped(
+            &d2,
+            crate::config::IconSettings {
+                icon_size: 90.0,
+                zoom: 2.4,
+                zoom_radius: 3.5,
+                spacing: 30.0,
+            },
+        );
+        let i1 = cfg.icons_scoped(&d1);
+        let i2 = cfg.icons_scoped(&d2);
+        let g1 = compute_geometry_for(&cfg, &i1, 2, 1920.0, DockPosition::Bottom);
+        let g2 = compute_geometry_for(&cfg, &i2, 2, 1920.0, DockPosition::Bottom);
+        assert_eq!(g1.spacing, i1.spacing);
+        assert_eq!(g1.zoom, i1.zoom);
+        assert_eq!(g1.zoom_radius, i1.zoom_radius);
+        assert_eq!(g2.spacing, 30.0);
+        assert_eq!(g2.zoom, 2.4);
+        assert_eq!(g2.zoom_radius, 3.5);
+        assert!(g2.icon_size > g1.icon_size);
+        assert!(g2.depth > g1.depth);
+        assert!(g2.across > g1.across);
+        // Le nombre réel d'éléments du dock de l'écran compte (pas la liste globale).
+        let g_few = compute_geometry_for(&cfg, &i1, 2, 1920.0, DockPosition::Bottom);
+        let g_many = compute_geometry_for(&cfg, &i1, 12, 1920.0, DockPosition::Bottom);
+        assert!(g_many.across > g_few.across);
+        // Le dock s'adapte à un écran étroit avec les réglages de son écran.
+        let g_narrow = compute_geometry_for(&cfg, &i2, 2, 240.0, DockPosition::Bottom);
+        assert!(g_narrow.icon_size < i2.icon_size);
+        assert!(g_narrow.across <= 380.0 + 0.01);
+    }
+
+    #[test]
+    fn full_hide_removes_edge_reveal_but_keeps_visible_dock_interactive() {
+        let mut cfg = Config::default();
+        cfg.auto_hide = true;
+        let mut dock = Dock::new();
+        dock.geo = geo(54.0, 1);
+        dock.dock_rect = (0.0, 0.0, dock.geo.across, dock.geo.depth);
+        let ha = dock.geo.across * 0.5 - HANDLE_W * 0.5;
+        dock.handle_rect = (ha, 1.2, HANDLE_W, HANDLE_H);
+        let d = dock.geo.depth;
+        // Zone de la poignée (u = 6) au bord bas.
+        let (hx, hy) = (ha + HANDLE_W * 0.5, d - 6.0);
+        // Auto-hide normal : la poignée révèle le dock même caché.
+        dock.reveal = 0.0;
+        assert!(dock.is_interactive_at(&cfg, hx, hy));
+        // Masquage complet : plus aucune zone de révélation au bord.
+        cfg.auto_hide_full = true;
+        assert!(!dock.is_interactive_at(&cfg, hx, hy));
+        assert!(!dock.is_interactive_at(&cfg, dock.geo.across * 0.5, d * 0.5));
+        // Une fois affiché (raccourci clavier), le dock reste interactif.
+        dock.reveal = 1.0;
+        assert!(dock.is_interactive_at(&cfg, dock.geo.across * 0.5, d * 0.5));
+        // Hors du dock : non interactif.
+        assert!(!dock.is_interactive_at(&cfg, dock.geo.across * 0.5, -40.0));
+        // Sans masquage automatique, la poignée n'existe pas mais le dock est interactif.
+        cfg.auto_hide = false;
+        dock.reveal = 1.0;
+        assert!(dock.is_interactive_at(&cfg, dock.geo.across * 0.5, d * 0.5));
+    }
+
+    #[test]
+    fn hotkey_revealed_dock_stays_until_visited_then_auto_hides() {
+        let mut cfg = Config::default();
+        cfg.auto_hide = true;
+        cfg.auto_hide_full = true;
+        cfg.auto_hide_delay_ms = 500;
+        let mut dock = Dock::new();
+        dock.geo = geo(54.0, 1);
+        dock.reveal = 0.0;
+        // Révélé par le raccourci clavier (comme `toggle_full_hide_docks`) : reste affiché
+        // même sans curseur dessus.
+        dock.hotkey_revealed = true;
+        dock.hide_at = None;
+        let t0 = Instant::now();
+        for step in 0..80 {
+            dock.animate(&cfg, 0.05, t0 + Duration::from_millis(step * 50), None, false);
+        }
+        assert!(dock.reveal > 0.99, "reveal={}", dock.reveal);
+        assert!(dock.hide_at.is_none());
+        // Le curseur l'a survolé puis a quitté : le délai d'auto-masquage s'applique à nouveau.
+        dock.hotkey_revealed = false;
+        let t1 = t0 + Duration::from_secs(10);
+        dock.animate(&cfg, 0.05, t1, None, false);
+        let deadline = dock.hide_at.expect("compte à rebours relancé");
+        assert!(deadline >= t1 + Duration::from_millis(400));
+        for step in 0..40 {
+            dock.animate(&cfg, 0.05, deadline + Duration::from_millis(step * 50), None, false);
+        }
+        assert!(dock.reveal < 0.01, "reveal={}", dock.reveal);
     }
 }

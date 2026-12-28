@@ -4,8 +4,9 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::{AtomicIsize, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tiny_skia::Pixmap;
@@ -40,6 +41,10 @@ const WM_APP_POPUP_CLICK: u32 = WM_APP + 10;
 const WM_APP_POPUP_UP: u32 = WM_APP + 11;
 /// Un fil de mise à jour a terminé (vérification ou téléchargement) : lire `update_rx`.
 const WM_APP_UPDATE: u32 = WM_APP + 12;
+/// Le raccourci clavier global d'affichage du dock caché a été pressé.
+const WM_APP_HOTKEY: u32 = WM_APP + 13;
+/// Une combinaison (ou Échap) a été capturée pour le champ « Raccourci d'affichage ».
+const WM_APP_HOTKEY_CAPTURED: u32 = WM_APP + 14;
 const TIMER_ANIM: usize = 1;
 const TIMER_POLL: usize = 2;
 /// Vérification automatique des mises à jour toutes les 30 minutes.
@@ -74,6 +79,208 @@ const GROUP_POPUP_ICON: f32 = 26.0;
 static APP_PTR: AtomicPtr<App> = AtomicPtr::new(ptr::null_mut());
 /// Crochet souris global (WH_MOUSE_LL) actif pendant l'ouverture du menu d'un groupe.
 static POPUP_HOOK: AtomicIsize = AtomicIsize::new(0);
+
+// ---- Raccourci clavier global (masquage complet du dock) -------------------
+/// Crochet clavier global (WH_KEYBOARD_LL), installé quand le masquage complet est actif.
+static HOTKEY_HOOK: AtomicIsize = AtomicIsize::new(0);
+/// Vrai quand le crochet doit détecter le raccourci (masquage complet actif).
+static HOTKEY_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Vrai pendant l'enregistrement d'une combinaison dans les paramètres : le crochet
+/// avale les touches et transmet la combinaison à la fenêtre du dock.
+static HOTKEY_CAPTURE: AtomicBool = AtomicBool::new(false);
+/// Combinaison active (None si le masquage complet est désactivé).
+static HOTKEY_COMBO: Mutex<Option<crate::config::Hotkey>> = Mutex::new(None);
+static HOTKEY_STATE: Mutex<HotkeyHookState> = Mutex::new(HotkeyHookState {
+    mods_held: 0,
+    mods_seen: 0,
+    latch: false,
+    captured_done: false,
+});
+static HOTKEY_CAPTURED: Mutex<Option<CapturedHotkey>> = Mutex::new(None);
+
+#[derive(Clone, Copy, Default)]
+struct HotkeyHookState {
+    /// Modificateurs actuellement enfoncés (bits HK_*).
+    mods_held: u8,
+    /// Modificateurs pressés depuis le début de l'enregistrement (pour Win+Alt seul).
+    mods_seen: u8,
+    /// Anti-répétition : le raccourci a déjà été déclenché tant que les touches sont tenues.
+    latch: bool,
+    /// Une combinaison a déjà été postée pendant l'enregistrement en cours.
+    captured_done: bool,
+}
+
+#[derive(Clone, Copy)]
+enum CapturedHotkey {
+    Combo(crate::config::Hotkey),
+    Cancel,
+}
+
+/// État du glisser-déposer d'une ligne dans l'onglet Applications.
+#[derive(Clone, Copy)]
+pub(crate) struct AppDragState {
+    index: usize,
+    start_y: f32,
+    active: bool,
+}
+
+fn hotkey_modifier_bit(vk: u16) -> u8 {
+    use crate::config::{HK_ALT, HK_CTRL, HK_SHIFT, HK_WIN};
+    match vk {
+        0x11 | 0xA2 | 0xA3 => HK_CTRL,
+        0x12 | 0xA4 | 0xA5 => HK_ALT,
+        0x10 | 0xA0 | 0xA1 => HK_SHIFT,
+        0x5B | 0x5C => HK_WIN,
+        _ => 0,
+    }
+}
+
+fn popcount8(mut v: u8) -> u32 {
+    let mut c = 0;
+    while v != 0 {
+        c += (v & 1) as u32;
+        v >>= 1;
+    }
+    c
+}
+
+fn post_to_dock(msg: u32) {
+    let p = APP_PTR.load(Ordering::Relaxed);
+    if p.is_null() {
+        return;
+    }
+    let hwnd = unsafe { (*p).dock_hwnd };
+    if !hwnd.0.is_null() {
+        unsafe {
+            let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Crochet clavier global (WH_KEYBOARD_LL) : détecte le raccourci d'affichage du dock et
+/// capture les combinaisons dans les paramètres (en avalant les touches pendant la saisie).
+unsafe extern "system" fn hotkey_hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code < 0 {
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    let msg = wp.0 as u32;
+    let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+    let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+    if !is_down && !is_up {
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    let vk = (*(lp.0 as *const KBDLLHOOKSTRUCT)).vkCode as u16;
+
+    // ---- Enregistrement d'une combinaison dans les paramètres ----
+    if HOTKEY_CAPTURE.load(Ordering::Relaxed) {
+        let mut st = match HOTKEY_STATE.lock() {
+            Ok(g) => g,
+            Err(_) => return LRESULT(1),
+        };
+        let bit = hotkey_modifier_bit(vk);
+        let mut post: Option<CapturedHotkey> = None;
+        if bit != 0 {
+            if is_down {
+                st.mods_held |= bit;
+                st.mods_seen |= bit;
+            } else {
+                st.mods_held &= !bit;
+                if st.mods_held == 0 {
+                    let seen = st.mods_seen;
+                    st.mods_seen = 0;
+                    // Combinaison de modificateurs seuls (ex. Win + Alt) : validée quand
+                    // toutes les touches sont relâchées.
+                    if popcount8(seen) >= 2 {
+                        post = Some(CapturedHotkey::Combo(crate::config::Hotkey {
+                            ctrl: seen & crate::config::HK_CTRL != 0,
+                            alt: seen & crate::config::HK_ALT != 0,
+                            shift: seen & crate::config::HK_SHIFT != 0,
+                            win: seen & crate::config::HK_WIN != 0,
+                            key: None,
+                        }));
+                    }
+                }
+            }
+        } else if is_down {
+            if vk == 0x1B {
+                post = Some(CapturedHotkey::Cancel);
+            } else if st.mods_held != 0
+                && crate::config::hotkey_key_token(vk).is_some()
+            {
+                let held = st.mods_held;
+                post = Some(CapturedHotkey::Combo(crate::config::Hotkey {
+                    ctrl: held & crate::config::HK_CTRL != 0,
+                    alt: held & crate::config::HK_ALT != 0,
+                    shift: held & crate::config::HK_SHIFT != 0,
+                    win: held & crate::config::HK_WIN != 0,
+                    key: Some(vk),
+                }));
+            }
+        }
+        if let Some(cap) = post {
+            if !st.captured_done {
+                st.captured_done = true;
+                if let Ok(mut slot) = HOTKEY_CAPTURED.lock() {
+                    *slot = Some(cap);
+                }
+                drop(st);
+                post_to_dock(WM_APP_HOTKEY_CAPTURED);
+                return LRESULT(1);
+            }
+        }
+        // Tant que l'enregistrement est actif, les touches sont avalées pour éviter
+        // d'ouvrir le menu Démarrer (touche Windows) ou de taper dans un champ.
+        return LRESULT(1);
+    }
+
+    // ---- Détection du raccourci d'affichage du dock ----
+    if !HOTKEY_ACTIVE.load(Ordering::Relaxed) {
+        return CallNextHookEx(None, code, wp, lp);
+    }
+    let combo = match HOTKEY_COMBO.lock() {
+        Ok(g) => *g,
+        Err(_) => None,
+    };
+    let Some(combo) = combo else {
+        return CallNextHookEx(None, code, wp, lp);
+    };
+    let mut fire = false;
+    if let Ok(mut st) = HOTKEY_STATE.lock() {
+        let bit = hotkey_modifier_bit(vk);
+        if bit != 0 {
+            if is_down {
+                st.mods_held |= bit;
+                if combo.key.is_none()
+                    && !st.latch
+                    && combo.matches_modifiers(st.mods_held)
+                {
+                    fire = true;
+                    st.latch = true;
+                }
+            } else {
+                st.mods_held &= !bit;
+                if !combo.matches_modifiers(st.mods_held) {
+                    st.latch = false;
+                }
+            }
+        } else if let Some(ck) = combo.key {
+            if vk == ck {
+                if is_down {
+                    if !st.latch && combo.matches_modifiers(st.mods_held) {
+                        fire = true;
+                        st.latch = true;
+                    }
+                } else {
+                    st.latch = false;
+                }
+            }
+        }
+    }
+    if fire {
+        post_to_dock(WM_APP_HOTKEY);
+    }
+    CallNextHookEx(None, code, wp, lp)
+}
 
 /// Application suggérée dans la boîte « Ajouter une application ».
 pub struct Suggestion {
@@ -189,6 +396,8 @@ pub struct App {
     pub update_rx: Receiver<update::UpdateMsg>,
     /// Dernière version pour laquelle une notification système a été affichée.
     pub last_update_notified: Option<String>,
+    /// Glisser-déposer en cours d'une ligne de l'onglet Applications.
+    pub app_drag: Option<AppDragState>,
     /// Menu ouvert d'un groupe personnalisé (thémé comme le dock).
     pub group_popup: Option<GroupPopup>,
     pub mutex: HANDLE,
@@ -419,6 +628,7 @@ pub fn run(start_with_settings: bool) -> i32 {
         update_tx,
         update_rx,
         last_update_notified: None,
+        app_drag: None,
         group_popup: None,
         mutex: mutex.unwrap_or_default(),
     });
@@ -589,6 +799,7 @@ impl App {
         if start_with_settings {
             self.open_settings();
         }
+        self.update_hotkey_hook();
         self.start_update_check(false);
     }
 
@@ -604,6 +815,7 @@ impl App {
 
     fn cleanup(&mut self) {
         self.close_group_popup();
+        self.uninstall_hotkey_hook();
         self.persist();
         self.remove_tray();
         unsafe {
@@ -1181,11 +1393,18 @@ impl App {
         }
         let devices: Vec<String> = self.monitors.iter().map(|m| m.device.clone()).collect();
         self.config.ensure_screen_apps(&devices);
+        self.config.ensure_screen_icons(&devices);
         let n = self.monitors.len();
         if n == 0 {
             self.settings.edit_screen = 0;
-        } else if self.settings.edit_screen >= n {
-            self.settings.edit_screen = n - 1;
+            self.settings.icon_screen = 0;
+        } else {
+            if self.settings.edit_screen >= n {
+                self.settings.edit_screen = n - 1;
+            }
+            if self.settings.icon_screen >= n {
+                self.settings.icon_screen = n - 1;
+            }
         }
     }
 
@@ -1211,6 +1430,48 @@ impl App {
     /// Périphérique du dock en cours (pour ses propres applications en mode indépendant).
     fn cur_device(&self) -> String {
         self.dock.monitor.device.clone()
+    }
+
+    /// Portée d'un curseur : les 4 curseurs d'icônes suivent l'écran de l'onglet Icône,
+    /// les autres (coins, délai, marge, opacité) suivent l'écran de Position / Style.
+    fn slider_scope_device(&self, i: usize) -> String {
+        if settings::is_icon_slider(i) {
+            self.icon_scope_device()
+        } else {
+            self.edit_screen_device()
+        }
+    }
+
+    /// Échange deux éléments de la liste de la portée `dev` et répercute l'ordre sur les
+    /// docks concernés (tous en mode partagé, ceux de l'écran `dev` en mode indépendant).
+    fn swap_apps_in_scope(&mut self, dev: &str, a: usize, b: usize) -> bool {
+        if !self.config.swap_items_scoped(dev, a, b) {
+            return false;
+        }
+        if self.config.shared_apps {
+            self.dock.swap_entries(a, b);
+            for e in self.extra_docks.iter_mut() {
+                e.dock.swap_entries(a, b);
+            }
+            for e in self.parked_docks.iter_mut() {
+                e.dock.swap_entries(a, b);
+            }
+        } else {
+            if self.dock.monitor.device.eq_ignore_ascii_case(dev) {
+                self.dock.swap_entries(a, b);
+            }
+            for e in self.extra_docks.iter_mut() {
+                if e.dock.monitor.device.eq_ignore_ascii_case(dev) {
+                    e.dock.swap_entries(a, b);
+                }
+            }
+            for e in self.parked_docks.iter_mut() {
+                if e.dock.monitor.device.eq_ignore_ascii_case(dev) {
+                    e.dock.swap_entries(a, b);
+                }
+            }
+        }
+        true
     }
 
     /// Met à jour les infos écran (zone de travail, DPI) de tous les docks existants.
@@ -1377,7 +1638,11 @@ impl App {
         let work_h_px = work.bottom - work.top;
         let across_work_px = if is_vert { work_h_px } else { work_w_px };
         let across_work_l = across_work_px as f32 / dpi;
-        let geo = dock::compute_geometry(&self.config, across_work_l, edge);
+        // Réglages d'icônes effectifs de cet écran (communs ou propres à l'écran) et
+        // nombre réel d'éléments de CE dock (listes d'applications indépendantes).
+        let icons = self.config.icons_scoped(&self.dock.monitor.device);
+        let n_items = self.dock.entries.len();
+        let geo = dock::compute_geometry_for(&self.config, &icons, n_items, across_work_l, edge);
         let pixel_w = ((if is_vert { geo.depth } else { geo.across }) * dpi).round() as i32;
         let pixel_h = ((if is_vert { geo.across } else { geo.depth }) * dpi).round() as i32;
         let margin_px = (self.config.edge_margin * dpi).round() as i32;
@@ -1436,6 +1701,33 @@ impl App {
         if self.settings_hwnd.is_some() && !self.settings.visible {
             self.position_settings();
         }
+        if self.settings.visible {
+            self.raise_settings_above_dock();
+        }
+    }
+
+    /// La fenêtre de paramètres reste toujours AU-DESSUS du dock, y compris quand le dock
+    /// est réglé « Au premier plan » (seule fenêtre autorisée à passer devant le dock).
+    fn raise_settings_above_dock(&self) {
+        let Some(hwnd) = self.settings_hwnd else { return };
+        if !self.settings.visible || hwnd.0.is_null() {
+            return;
+        }
+        let after = match self.config.dock_level {
+            DockLevel::Top => HWND_TOPMOST,
+            DockLevel::Bottom => HWND_NOTOPMOST,
+        };
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                after,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
     }
 
     fn position_settings(&mut self) {
@@ -1462,30 +1754,39 @@ impl App {
         let y = (self.work.top + (bh - wh) / 2 - (18.0 * dpi) as i32)
             .clamp(self.work.top, (self.work.bottom - wh).max(self.work.top));
         self.settings.configure(dpi);
+        let after = match self.config.dock_level {
+            DockLevel::Top => HWND_TOPMOST,
+            DockLevel::Bottom => HWND_NOTOPMOST,
+        };
         unsafe {
-            let _ = SetWindowPos(hwnd, HWND_TOP, x, y, ww, wh, SWP_NOACTIVATE);
+            let _ = SetWindowPos(hwnd, after, x, y, ww, wh, SWP_NOACTIVATE);
         }
     }
 
-    /// Ramène la taille d'icône et l'espacement dans les limites qui tiennent sur
-    /// l'écran réglé (la config peut venir d'une machine plus large ou d'un dock plus court).
+    /// Ramène la taille d'icône et l'espacement de la portée éditée dans l'onglet Icône
+    /// (commune ou écran sélectionné) dans les limites qui tiennent sur son écran.
     fn clamp_slider_fit(&mut self) {
         if !self.settings.visible {
             return;
         }
         let ctx = self.settings_ctx();
+        let device = self.icon_scope_device();
+        let mut icons = self.config.icons_scoped(&device);
         let mut changed = false;
-        let max_i = config::max_icon_size_for_screen(ctx.work_across, ctx.n_items, self.config.spacing);
-        if self.config.icon_size > max_i {
-            self.config.icon_size = max_i;
+        let max_i =
+            config::max_icon_size_for_screen(ctx.work_across, ctx.n_items, icons.spacing);
+        if icons.icon_size > max_i {
+            icons.icon_size = max_i;
             changed = true;
         }
-        let max_s = config::max_spacing_for_screen(ctx.work_across, ctx.n_items, self.config.icon_size);
-        if self.config.spacing > max_s {
-            self.config.spacing = max_s;
+        let max_s =
+            config::max_spacing_for_screen(ctx.work_across, ctx.n_items, icons.icon_size);
+        if icons.spacing > max_s {
+            icons.spacing = max_s;
             changed = true;
         }
         if changed {
+            self.config.set_icons_scoped(&device, icons);
             self.persist();
         }
     }
@@ -1669,14 +1970,81 @@ impl App {
             .render(&self.renderer, &self.config, &dir, &rows, &suggestions, &screens, &ctx);
     }
 
-    /// Contexte des curseurs : largeur logique de l'écran réglé et nombre d'éléments de
-    /// son dock (pour plafonner taille d'icône et espacement sans débordement).
-    fn settings_ctx(&self) -> settings::SettingsCtx {
-        let idx = if self.monitors.is_empty() {
-            0
+    /// Index de l'écran de référence pour l'onglet Icône : en mode « mêmes icônes
+    /// partout », l'écran principal actif (ou le premier écran actif) ; en mode
+    /// « icônes différentes selon l'écran », l'écran choisi par les chips de l'onglet
+    /// Icône (`icon_screen`), indépendamment de l'onglet Position.
+    fn icon_scope_monitor_idx(&self) -> usize {
+        if self.monitors.is_empty() {
+            return 0;
+        }
+        if self.config.shared_icons {
+            let enabled = |m: &platform::MonitorInfo| {
+                self.config.screen_or_default(&m.device).enabled
+            };
+            self.monitors
+                .iter()
+                .position(|m| m.is_primary && enabled(m))
+                .or_else(|| self.monitors.iter().position(enabled))
+                .unwrap_or(0)
         } else {
-            self.settings.edit_screen.min(self.monitors.len() - 1)
-        };
+            self.settings.icon_screen.min(self.monitors.len() - 1)
+        }
+    }
+
+    /// Périphérique de l'écran de référence de l'onglet Icône.
+    fn icon_scope_device(&self) -> String {
+        let idx = self.icon_scope_monitor_idx();
+        self.monitors
+            .get(idx)
+            .map(|m| m.device.clone())
+            .unwrap_or_default()
+    }
+
+    /// Sélectionne l'écran réglé dans l'onglet Icône (chips du mode indépendant).
+    fn select_icon_screen(&mut self, i: usize) {
+        if i < self.monitors.len() && self.settings.icon_screen != i {
+            self.settings.icon_screen = i;
+            self.settings.hover = Hit::None;
+            self.render_settings();
+        }
+    }
+
+    /// Mode « icônes différentes selon l'écran » : chaque écran reçoit une copie des
+    /// réglages d'icônes communs actuels, puis chaque écran peut être réglé séparément.
+    fn enable_independent_icons(&mut self) {
+        if self.config.shared_icons {
+            let devices: Vec<String> = self.monitors.iter().map(|m| m.device.clone()).collect();
+            self.config.enable_independent_icons(&devices);
+            self.after_icons_mode_change();
+        }
+    }
+
+    /// Mode « mêmes icônes partout » : les réglages de l'écran choisi dans l'onglet Icône
+    /// deviennent les réglages communs.
+    fn enable_shared_icons(&mut self) {
+        if !self.config.shared_icons {
+            let dev = self.icon_scope_device();
+            self.config.enable_shared_icons(&dev);
+            self.after_icons_mode_change();
+        }
+    }
+
+    fn after_icons_mode_change(&mut self) {
+        self.settings.hover = Hit::None;
+        self.persist();
+        self.update_hotkey_hook();
+        if self.settings.visible {
+            self.render_settings();
+        }
+        self.apply_layout();
+        self.request_frame_all();
+    }
+
+    /// Contexte des curseurs de l'onglet Icône : largeur logique de l'écran de référence,
+    /// nombre d'éléments de son dock et réglages d'icônes effectifs de cette portée.
+    fn settings_ctx(&self) -> settings::SettingsCtx {
+        let idx = self.icon_scope_monitor_idx();
         let (work_across, device) = if let Some(m) = self.monitors.get(idx) {
             let st = self.config.screen_or_default(&m.device);
             let px = if st.position.is_vertical() {
@@ -1689,14 +2057,12 @@ impl App {
         } else {
             (1920.0, String::new())
         };
-        let n_items = if self.config.shared_apps {
-            self.config.items.len()
-        } else {
-            self.config.items_ref(&device).len()
-        };
+        let n_items = self.config.items_ref(&device).len();
+        let icons = self.config.icons_scoped(&device);
         settings::SettingsCtx {
             work_across,
             n_items,
+            icons,
         }
     }
 
@@ -1737,9 +2103,15 @@ impl App {
             .get(edit)
             .map(|r| r.label.clone())
             .unwrap_or_else(|| "—".to_string());
+        let icon = if n == 0 {
+            0
+        } else {
+            self.settings.icon_screen.min(n - 1)
+        };
         settings::ScreenChoices {
             rows,
             edit,
+            icon,
             edit_setting,
             edit_label,
         }
@@ -1817,6 +2189,7 @@ impl App {
 
     /// Applique un changement de config fait depuis les paramètres (live), sans sauvegarder.
     fn apply_live(&mut self) {
+        self.update_hotkey_hook();
         if self.dock.visible {
             self.apply_layout();
         }
@@ -1824,6 +2197,166 @@ impl App {
             self.render_settings();
         }
         self.request_frame_all();
+    }
+
+    // -----------------------------------------------------------------------
+    // Raccourci clavier global et masquage complet du dock
+    // -----------------------------------------------------------------------
+
+    /// Retire le crochet clavier global (fermeture de l'application).
+    fn uninstall_hotkey_hook(&self) {
+        let hook = HOTKEY_HOOK.swap(0, Ordering::Relaxed);
+        if hook != 0 {
+            unsafe {
+                let _ = UnhookWindowsHookEx(HHOOK(hook as *mut c_void));
+            }
+        }
+        HOTKEY_ACTIVE.store(false, Ordering::Relaxed);
+        HOTKEY_CAPTURE.store(false, Ordering::Relaxed);
+    }
+
+    /// (Ré)installe ou retire le crochet clavier selon que le masquage complet est actif
+    /// et que le raccourci est valide.
+    fn update_hotkey_hook(&mut self) {
+        let active = self.config.auto_hide && self.config.auto_hide_full;
+        let parsed = crate::config::Hotkey::parse(&self.config.show_hotkey);
+        if let Ok(mut c) = HOTKEY_COMBO.lock() {
+            *c = if active { parsed } else { None };
+        }
+        if !active {
+            HOTKEY_CAPTURE.store(false, Ordering::Relaxed);
+            self.settings.hotkey_capture = false;
+        }
+        let hook_now = HOTKEY_HOOK.load(Ordering::Relaxed);
+        if active {
+            HOTKEY_ACTIVE.store(true, Ordering::Relaxed);
+            if hook_now == 0 {
+                unsafe {
+                    let hinst = HINSTANCE(
+                        GetModuleHandleW(None)
+                            .map(|m| m.0)
+                            .unwrap_or(ptr::null_mut()),
+                    );
+                    match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hotkey_hook_proc), hinst, 0) {
+                        Ok(h) => {
+                            HOTKEY_HOOK.store(h.0 as isize, Ordering::Relaxed);
+                        }
+                        Err(e) => {
+                            util::log(&format!("crochet clavier global indisponible : {e}"));
+                            HOTKEY_ACTIVE.store(false, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
+        } else {
+            if hook_now != 0 {
+                HOTKEY_HOOK.store(0, Ordering::Relaxed);
+                unsafe {
+                    let _ = UnhookWindowsHookEx(HHOOK(hook_now as *mut c_void));
+                }
+            }
+            HOTKEY_ACTIVE.store(false, Ordering::Relaxed);
+        }
+        if !HOTKEY_CAPTURE.load(Ordering::Relaxed) {
+            if let Ok(mut st) = HOTKEY_STATE.lock() {
+                st.mods_held = 0;
+                st.mods_seen = 0;
+                st.latch = false;
+            }
+        }
+    }
+
+    /// Démarre l'enregistrement d'une combinaison dans les paramètres : le crochet clavier
+    /// avale les touches jusqu'à ce qu'une combinaison valide (ou Échap) soit détectée.
+    fn begin_hotkey_capture(&mut self) {
+        if !(self.config.auto_hide && self.config.auto_hide_full) {
+            return;
+        }
+        self.update_hotkey_hook();
+        if HOTKEY_HOOK.load(Ordering::Relaxed) == 0 {
+            return;
+        }
+        if let Ok(mut st) = HOTKEY_STATE.lock() {
+            st.mods_held = 0;
+            st.mods_seen = 0;
+            st.latch = false;
+            st.captured_done = false;
+        }
+        if let Ok(mut slot) = HOTKEY_CAPTURED.lock() {
+            *slot = None;
+        }
+        HOTKEY_CAPTURE.store(true, Ordering::Relaxed);
+        self.settings.hotkey_capture = true;
+        self.settings.hover = Hit::HotkeyField;
+        if self.settings.visible {
+            self.render_settings();
+        }
+    }
+
+    /// Annule l'enregistrement du raccourci (Échap, clic ailleurs, fermeture…).
+    fn cancel_hotkey_capture(&mut self) {
+        HOTKEY_CAPTURE.store(false, Ordering::Relaxed);
+        if let Ok(mut st) = HOTKEY_STATE.lock() {
+            st.mods_held = 0;
+            st.mods_seen = 0;
+            st.captured_done = false;
+        }
+        if let Ok(mut slot) = HOTKEY_CAPTURED.lock() {
+            *slot = None;
+        }
+        if self.settings.hotkey_capture {
+            self.settings.hotkey_capture = false;
+            if self.settings.visible {
+                self.render_settings();
+            }
+        }
+    }
+
+    /// Applique la combinaison capturée par le crochet clavier (ou annule).
+    fn finish_hotkey_capture(&mut self) {
+        let cap = HOTKEY_CAPTURED.lock().ok().and_then(|mut g| g.take());
+        HOTKEY_CAPTURE.store(false, Ordering::Relaxed);
+        if let Ok(mut st) = HOTKEY_STATE.lock() {
+            st.mods_held = 0;
+            st.mods_seen = 0;
+            st.captured_done = false;
+        }
+        self.settings.hotkey_capture = false;
+        if let Some(CapturedHotkey::Combo(hk)) = cap {
+            self.config.show_hotkey = hk.canonical();
+            self.config.sanitize();
+            self.persist();
+        }
+        self.update_hotkey_hook();
+        if self.settings.visible {
+            self.render_settings();
+        }
+    }
+
+    /// Affiche / masque les docks complètement cachés (raccourci clavier global).
+    fn toggle_full_hide_docks(&mut self) {
+        if !(self.config.auto_hide && self.config.auto_hide_full) {
+            return;
+        }
+        let now = Instant::now();
+        let showing = self.with_dock(0, |app| app.dock.reveal > 0.5);
+        let n = self.dock_count();
+        for i in 0..n {
+            self.with_dock(i, |app| {
+                app.dock.inside = false;
+                if showing {
+                    // Repli immédiat : le dock glisse hors de l'écran.
+                    app.dock.hotkey_revealed = false;
+                    app.dock.hide_at = Some(now);
+                } else {
+                    // Réapparition : le dock reste affiché tant que le curseur ne l'a pas
+                    // survolé (puis le délai d'auto-masquage reprend quand il en sort).
+                    app.dock.hide_at = None;
+                    app.dock.hotkey_revealed = true;
+                }
+                app.request_frame();
+            });
+        }
     }
 
     fn on_display_changed(&mut self) {
@@ -1954,6 +2487,8 @@ impl App {
             // Amène la fenêtre au premier plan de façon fiable (notre dock est sans activation).
             platform::focus_window(hwnd);
         }
+        // Les paramètres restent toujours au-dessus du dock (même en niveau « Au premier plan »).
+        self.raise_settings_above_dock();
         // Tant que les paramètres sont ouverts, tous les docks restent affichés (auto-hide suspendu).
         self.request_frame_all();
     }
@@ -1962,6 +2497,15 @@ impl App {
         if !self.settings.visible {
             return;
         }
+        // Annule un éventuel enregistrement de raccourci ou glisser-déposer en cours.
+        HOTKEY_CAPTURE.store(false, Ordering::Relaxed);
+        if let Ok(mut st) = HOTKEY_STATE.lock() {
+            st.mods_held = 0;
+            st.mods_seen = 0;
+            st.captured_done = false;
+        }
+        self.settings.hotkey_capture = false;
+        self.app_drag = None;
         if let Some(hwnd) = self.settings_hwnd {
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
@@ -1982,10 +2526,15 @@ impl App {
         // (`assets/conf-default.rudo`) : réglages ET applications.
         self.config = config::default_config();
         self.settings.edit_screen = 0;
+        self.settings.icon_screen = 0;
         self.settings.app_scroll = 0;
+        self.settings.hotkey_capture = false;
+        HOTKEY_CAPTURE.store(false, Ordering::Relaxed);
+        self.app_drag = None;
         self.normalize_screens();
         self.sync_docks();
         platform::set_autostart(self.config.start_on_login);
+        self.update_hotkey_hook();
         self.persist();
         self.settings.active_slider = None;
         self.settings.close_overlays();
@@ -3243,6 +3792,9 @@ impl App {
             self.persist();
             self.set_settings_title();
             self.apply_layout();
+            // Le style importé peut activer/désactiver le masquage complet ou changer le
+            // raccourci d'affichage : le crochet clavier doit suivre immédiatement.
+            self.update_hotkey_hook();
             let lang = self.config.language;
             let msg = match (style_done, items_done) {
                 (true, true) => pick(
@@ -3426,6 +3978,7 @@ impl App {
             let changed = !self.dock.inside;
             self.dock.inside = true;
             self.dock.hide_at = None;
+            self.dock.hotkey_revealed = false;
             changed
         } else if self.dock.inside {
             self.dock.inside = false;
@@ -3523,6 +4076,7 @@ impl App {
                 if app.config.auto_hide
                     && !app.settings.visible
                     && !app.dock.inside
+                    && !app.dock.hotkey_revealed
                     && app.dock.drag.is_none()
                     && app.group_popup.is_none()
                 {
@@ -4374,6 +4928,14 @@ impl App {
                 self.handle_update_messages();
                 LRESULT(0)
             }
+            WM_APP_HOTKEY => {
+                self.toggle_full_hide_docks();
+                LRESULT(0)
+            }
+            WM_APP_HOTKEY_CAPTURED => {
+                self.finish_hotkey_capture();
+                LRESULT(0)
+            }
             WM_TRAY => {
                 let ev = (lp.0 as u32) & 0xFFFF;
                 if ev == WM_LBUTTONUP {
@@ -4403,6 +4965,9 @@ impl App {
                     self.dock.inside = true;
                     self.dock.hide_at = None;
                 }
+                // Le dock révélé au clavier a été rejoint par le curseur : le masquage
+                // automatique reprendra quand la souris en sortira.
+                self.dock.hotkey_revealed = false;
                 if let Some(drag) = self.dock.drag {
                     if (wp.0 & 0x0001) != 0 {
                         let dist = ((x - drag.start_x).powi(2) + (y - drag.start_y).powi(2)).sqrt();
@@ -4579,11 +5144,61 @@ impl App {
                     }
                     self.scroll_drag = None;
                 }
+                // Glisser-déposer d'une ligne de l'onglet Applications : la ligne survolée
+                // prend la place de la ligne tirée (réordonnancement en direct).
+                if let Some(drag) = self.app_drag {
+                    if GetCapture() == hwnd {
+                        if (ly - drag.start_y).abs() > 2.0 {
+                            if let Some(d) = self.app_drag.as_mut() {
+                                d.active = true;
+                            }
+                        }
+                        let independent = !self.config.shared_apps;
+                        let list_y = settings::app_list_y(independent);
+                        let local = ((ly - list_y) / settings::APP_ROW_H)
+                            .floor()
+                            .clamp(0.0, (settings::APP_VISIBLE - 1) as f32)
+                            as usize;
+                        let len = self.app_list_scope_total();
+                        if len > 0 {
+                            let target = (self.settings.app_scroll + local).min(len - 1);
+                            let cur = self.app_drag.map(|d| d.index).unwrap_or(0).min(len - 1);
+                            if target != cur {
+                                let dev = self.edit_apps_device();
+                                let mut c = cur;
+                                let mut moved = false;
+                                while c < target {
+                                    if self.swap_apps_in_scope(&dev, c, c + 1) {
+                                        moved = true;
+                                    }
+                                    c += 1;
+                                }
+                                while c > target {
+                                    if self.swap_apps_in_scope(&dev, c, c - 1) {
+                                        moved = true;
+                                    }
+                                    c -= 1;
+                                }
+                                if moved {
+                                    if let Some(d) = self.app_drag.as_mut() {
+                                        d.index = c;
+                                        d.active = true;
+                                    }
+                                    self.apply_layout();
+                                    self.settings.hover = Hit::None;
+                                    self.render_settings();
+                                }
+                            }
+                        }
+                        return LRESULT(0);
+                    }
+                    self.app_drag = None;
+                }
                 if let Some(i) = self.settings.active_slider {
                     if GetCapture() == hwnd {
                         let ctx = self.settings_ctx();
                         let v = settings::slider_x_to_value_ctx(i, lx, &self.config, &ctx);
-                        let device = self.edit_screen_device();
+                        let device = self.slider_scope_device(i);
                         settings::set_slider_ctx(&mut self.config, i, v, &device, &ctx);
                         self.apply_live();
                         return LRESULT(0);
@@ -4796,6 +5411,10 @@ impl App {
                     lx,
                     ly,
                 );
+                // Un clic ailleurs qu'enregistre le raccourci annule l'enregistrement.
+                if self.settings.hotkey_capture && hit != Hit::HotkeyField {
+                    self.cancel_hotkey_capture();
+                }
                 match hit {
                     Hit::Tab(i) => {
                         if let Some(t) = settings::Tab::ALL.get(i) {
@@ -4821,6 +5440,16 @@ impl App {
                         }
                     }
                     Hit::AppRemove(i) => self.confirm_and_remove_app(i),
+                    Hit::AppDrag(i) => {
+                        if i < self.app_list_scope_total() {
+                            self.app_drag = Some(AppDragState {
+                                index: i,
+                                start_y: ly,
+                                active: false,
+                            });
+                            SetCapture(hwnd);
+                        }
+                    }
                     Hit::AddAppOpen => self.open_add_modal(),
                     Hit::AddAppBrowse => {
                         self.add_app_dialog();
@@ -4852,14 +5481,22 @@ impl App {
                     Hit::PlateColor => {
                         self.open_color_modal(settings::ColorTarget::Plate);
                     }
-                    Hit::ScreenPick(i) => self.select_edit_screen(i),
+                    Hit::ScreenPick(i) => {
+                        // Dans l'onglet Icône, les chips choisissent l'écran réglé pour les
+                        // icônes (`icon_screen`), sans toucher à l'écran de Position / Style.
+                        if self.settings.tab == settings::Tab::Icon {
+                            self.select_icon_screen(i);
+                        } else {
+                            self.select_edit_screen(i);
+                        }
+                    }
                     Hit::ScreenCheck(i) => self.toggle_screen_enabled(i),
                     Hit::Slider(i) => {
                         self.settings.active_slider = Some(i);
                         SetCapture(hwnd);
                         let ctx = self.settings_ctx();
                         let v = settings::slider_x_to_value_ctx(i, lx, &self.config, &ctx);
-                        let device = self.edit_screen_device();
+                        let device = self.slider_scope_device(i);
                         settings::set_slider_ctx(&mut self.config, i, v, &device, &ctx);
                         self.apply_live();
                     }
@@ -4923,6 +5560,17 @@ impl App {
                     }
                     Hit::AppsShared => self.enable_shared_apps(),
                     Hit::AppsIndependent => self.enable_independent_apps(),
+                    Hit::IconsShared => self.enable_shared_icons(),
+                    Hit::IconsIndependent => self.enable_independent_icons(),
+                    Hit::AutoHideFull => {
+                        self.config.auto_hide_full = !self.config.auto_hide_full;
+                        if !self.config.auto_hide_full {
+                            self.cancel_hotkey_capture();
+                        }
+                        self.persist();
+                        self.apply_live();
+                    }
+                    Hit::HotkeyField => self.begin_hotkey_capture(),
                     Hit::PosBottom | Hit::PosTop | Hit::PosLeft | Hit::PosRight => {
                         // La position s'applique uniquement à l'écran en cours de réglage.
                         let edge = match hit {
@@ -4967,6 +5615,17 @@ impl App {
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
+                if let Some(d) = self.app_drag.take() {
+                    let _ = ReleaseCapture();
+                    if d.active {
+                        self.config.sanitize();
+                        self.persist();
+                        self.apply_layout();
+                        self.settings.hover = Hit::AppDrag(d.index);
+                    }
+                    self.render_settings();
+                    return LRESULT(0);
+                }
                 if let Some(m) = self.settings.color_modal.as_mut() {
                     if m.drag.take().is_some() {
                         let _ = ReleaseCapture();
@@ -4984,6 +5643,13 @@ impl App {
                 LRESULT(0)
             }
             WM_CAPTURECHANGED => {
+                if let Some(d) = self.app_drag.take() {
+                    if d.active {
+                        self.config.sanitize();
+                        self.persist();
+                    }
+                    self.render_settings();
+                }
                 if let Some(m) = self.settings.color_modal.as_mut() {
                     m.drag = None;
                 }
@@ -4991,6 +5657,12 @@ impl App {
                 if self.settings.active_slider.take().is_some() {
                     self.persist();
                     self.render_settings();
+                }
+                LRESULT(0)
+            }
+            WM_KILLFOCUS => {
+                if self.settings.hotkey_capture {
+                    self.cancel_hotkey_capture();
                 }
                 LRESULT(0)
             }
@@ -5081,6 +5753,14 @@ impl App {
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_KEYDOWN => {
+                // Enregistrement du raccourci d'affichage : les touches sont normalement
+                // avalées par le crochet clavier global ; Échap annule par sécurité.
+                if self.settings.hotkey_capture {
+                    if wp.0 as u16 == VK_ESCAPE.0 {
+                        self.cancel_hotkey_capture();
+                    }
+                    return LRESULT(0);
+                }
                 // Sélecteur de couleur : Échap annule, Entrée valide.
                 if self.settings.color_modal.is_some() {
                     let vk = wp.0 as u16;
@@ -5257,7 +5937,7 @@ impl App {
         }
         let (a, _u) = self.dock.to_au(x, y);
         let max = self.dock.entries.len().max(1);
-        dock::slot_at(&self.dock.slots, a, self.config.spacing).filter(|i| *i < max)
+        dock::slot_at(&self.dock.slots, a, self.dock.geo.spacing).filter(|i| *i < max)
     }
 
     // -----------------------------------------------------------------------
@@ -5284,7 +5964,7 @@ impl App {
         // Dépôt sur l'icône de la Corbeille : on envoie les éléments à la Corbeille au lieu
         // de les ajouter au dock.
         let on_recycle = if self.dock.point_in_dock(lx, ly) {
-            dock::slot_at(&self.dock.slots, a, self.config.spacing)
+            dock::slot_at(&self.dock.slots, a, self.dock.geo.spacing)
                 .filter(|i| *i < self.dock.entries.len())
                 .and_then(|i| self.config.item_scoped(&dev, i))
                 .map(|it| platform::is_recycle_bin_path(&it.path))
@@ -5372,6 +6052,8 @@ impl App {
         for i in 0..n {
             self.with_dock(i, |app| app.enforce_dock_zorder_now());
         }
+        // En niveau « Au premier plan », les paramètres restent au-dessus du dock.
+        self.raise_settings_above_dock();
     }
 
     unsafe fn show_dock_menu(&mut self, hit: Option<usize>) {

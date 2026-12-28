@@ -50,23 +50,60 @@ const SLIDER_X0: f32 = M;
 const SLIDER_X1: f32 = RIGHT;
 const SLIDER_W: f32 = SLIDER_X1 - SLIDER_X0;
 
-// Interrupteurs (onglet Général) — « Démarrer avec Windows » en premier
-const TOGGLE_Y0: f32 = 314.0;
+// Interrupteurs (onglet Général) - « Démarrer avec Windows » en premier.
+// Lignes compactes (46 px) pour laisser la place au délai, au masquage complet et au
+// raccourci clavier global lorsque « Masquer automatiquement » est activé.
 const TOGGLE_ROW: f32 = 52.0;
+const GEN_TOGGLE_ROW: f32 = 44.0;
+const GEN_TOGGLE_Y0: f32 = 260.0;
 const TOGGLE_W: f32 = 54.0;
 const TOGGLE_H: f32 = 30.0;
 
+/// Ordonnée (logique) du haut d'une ligne d'interrupteur de l'onglet Général.
+pub fn general_toggle_row_y(i: usize) -> f32 {
+    GEN_TOGGLE_Y0 + i as f32 * GEN_TOGGLE_ROW
+}
+
+/// Disposition dynamique du bas de l'onglet Général (visible si « Masquer
+/// automatiquement » est coché) : curseur de délai, interrupteur de masquage complet
+/// (poignée comprise) et champ du raccourci clavier global.
+#[derive(Debug, Clone, Copy)]
+pub struct GeneralLayout {
+    pub delay_row_y: f32,
+    pub delay_note_y: f32,
+    pub full_toggle_y: f32,
+    pub hotkey_row_y: f32,
+    pub hotkey_rect: (f32, f32, f32, f32),
+    pub hotkey_hint_y: f32,
+}
+
+pub fn general_layout() -> GeneralLayout {
+    let toggles_end = general_toggle_row_y(5) + GEN_TOGGLE_ROW;
+    let delay_row_y = toggles_end + 6.0;
+    let delay_note_y = delay_row_y + 80.0;
+    let full_toggle_y = delay_row_y + 88.0;
+    let hotkey_row_y = full_toggle_y + GEN_TOGGLE_ROW + 2.0;
+    GeneralLayout {
+        delay_row_y,
+        delay_note_y,
+        full_toggle_y,
+        hotkey_row_y,
+        hotkey_rect: (RIGHT - 320.0, hotkey_row_y, 320.0, 38.0),
+        hotkey_hint_y: hotkey_row_y + 56.0,
+    }
+}
+
 // Langue (onglet Général, en haut) : menu déroulant
-const LANG_COMBO_RECT: (f32, f32, f32, f32) = (M, 108.0, 300.0, 42.0);
-const LANG_LIST_RECT: (f32, f32, f32, f32) = (M, 154.0, 300.0, 84.0);
+const LANG_COMBO_RECT: (f32, f32, f32, f32) = (M, 96.0, 300.0, 36.0);
+const LANG_LIST_RECT: (f32, f32, f32, f32) = (M, 138.0, 300.0, 84.0);
 
 fn lang_item_rect(i: usize) -> (f32, f32, f32, f32) {
-    (M + 4.0, 157.0 + i as f32 * 39.0, 292.0, 36.0)
+    (M + 4.0, 141.0 + i as f32 * 39.0, 292.0, 36.0)
 }
 
 // Configuration .rudo (onglet Général) : 2 boutons seulement
-const SAVE_RECT: (f32, f32, f32, f32) = (M, 200.0, 300.0, 42.0);
-const IMPORT_RECT: (f32, f32, f32, f32) = (M + 324.0, 200.0, 300.0, 42.0);
+const SAVE_RECT: (f32, f32, f32, f32) = (M, 168.0, 300.0, 38.0);
+const IMPORT_RECT: (f32, f32, f32, f32) = (M + 324.0, 168.0, 300.0, 38.0);
 
 // Boîte de dialogue de choix (sauvegarde / import)
 const MODAL_W: f32 = 460.0;
@@ -107,6 +144,18 @@ pub fn app_row_action_rects(local: usize, list_y: f32) -> ((f32, f32, f32, f32),
     let gear = (RIGHT - 34.0 - 38.0, cy, 32.0, 30.0);
     (gear, x)
 }
+
+/// Zone de la poignée « glisser pour réordonner » à gauche d'une ligne de l'onglet
+/// Applications (carré de 24 px, centré verticalement sur la ligne).
+pub fn app_row_drag_rect(local: usize, list_y: f32) -> (f32, f32, f32, f32) {
+    let ry = list_y + local as f32 * APP_ROW_H;
+    (M - 4.0, ry + 8.0, 24.0, APP_ROW_H - 16.0)
+}
+
+/// Colonne où sont dessinées les icônes et les textes dans une ligne d'application
+/// (décalées à droite pour laisser la place à la poignée de réordonnancement).
+pub const APP_ROW_ICON_X: f32 = M + 26.0;
+pub const APP_ROW_TEXT_X: f32 = M + 74.0;
 
 // Boîte « Modifier l'application / le groupe » (champs éditables + applications d'un groupe)
 const EDIT_W: f32 = 560.0;
@@ -328,35 +377,119 @@ pub fn screen_chip_rect(i: usize) -> (f32, f32, f32, f32) {
     screen_chip_rect_at(i, l.chips_y)
 }
 
-// Options de l'onglet Icône (interrupteurs)
-const ICON_OPT_Y0: f32 = 412.0;
+// Onglet Icône : mode « mêmes icônes partout » / « icônes différentes selon l'écran »,
+// chips d'écran (mode indépendant), 4 curseurs, options, notes et indicateur.
+const ICON_MODE_Y: f32 = 100.0;
+const ICON_MODE_H: f32 = 38.0;
+const ICON_MODE_GAP: f32 = 12.0;
+const ICON_CHIP_Y: f32 = 144.0;
+const ICON_SLIDER_STEP: f32 = 56.0;
 const ICON_OPT_COUNT: usize = 2;
-
-// Indicateur d'application en cours (onglet Icône) : style (aucun / rond / barre) + côté.
-const IND_SECTION_Y: f32 = 604.0;
-const IND_BTN_Y: f32 = 618.0;
 const IND_BTN_H: f32 = 38.0;
 const IND_GAP: f32 = 10.0;
-const IND_SIDE_Y: f32 = 664.0;
 const IND_SIDE_H: f32 = 36.0;
 
+/// Disposition verticale de l'onglet Icône selon le mode d'icônes : en mode
+/// « icônes différentes selon l'écran », la rangée de chips d'écran décale le reste.
+#[derive(Debug, Clone, Copy)]
+pub struct IconLayout {
+    pub chips_y: Option<f32>,
+    pub sliders_y0: f32,
+    pub opt_section_y: f32,
+    pub opt_y0: f32,
+    pub note_y: f32,
+    pub limit_y: f32,
+    pub ind_section_y: f32,
+    pub ind_btn_y: f32,
+    pub ind_side_y: f32,
+    pub ind_note_y: f32,
+}
+
+pub fn icon_layout(shared_icons: bool) -> IconLayout {
+    if shared_icons {
+        IconLayout {
+            chips_y: None,
+            sliders_y0: 144.0,
+            opt_section_y: 382.0,
+            opt_y0: 392.0,
+            note_y: 514.0,
+            limit_y: 538.0,
+            ind_section_y: 568.0,
+            ind_btn_y: 580.0,
+            ind_side_y: 626.0,
+            ind_note_y: 688.0,
+        }
+    } else {
+        IconLayout {
+            chips_y: Some(ICON_CHIP_Y),
+            sliders_y0: 186.0,
+            opt_section_y: 422.0,
+            opt_y0: 432.0,
+            note_y: 552.0,
+            limit_y: 574.0,
+            ind_section_y: 600.0,
+            ind_btn_y: 612.0,
+            ind_side_y: 656.0,
+            ind_note_y: 716.0,
+        }
+    }
+}
+
+/// Rectangles des 2 boutons de mode de l'onglet Icône :
+/// 0 = mêmes icônes partout, 1 = icônes différentes selon l'écran.
+pub fn icon_mode_rects() -> [(f32, f32, f32, f32); 2] {
+    let w = (RIGHT - M - ICON_MODE_GAP) / 2.0;
+    [
+        (M, ICON_MODE_Y, w, ICON_MODE_H),
+        (M + w + ICON_MODE_GAP, ICON_MODE_Y, w, ICON_MODE_H),
+    ]
+}
+
+/// Ordonnée d'une ligne d'option de l'onglet Icône (0 = fond derrière les icônes,
+/// 1 = agrandir le dock au survol) selon le mode d'icônes.
+pub fn icon_opt_row_y_for(shared_icons: bool, i: usize) -> f32 {
+    icon_layout(shared_icons).opt_y0 + i as f32 * TOGGLE_ROW
+}
+
+#[allow(dead_code)]
+pub fn icon_opt_row_y(i: usize) -> f32 {
+    icon_opt_row_y_for(true, i)
+}
+
+/// Ordonnée d'un curseur de l'onglet Icône selon le mode d'icônes.
+pub fn icon_slider_row_y(shared_icons: bool, local: usize) -> f32 {
+    icon_layout(shared_icons).sliders_y0 + local as f32 * ICON_SLIDER_STEP
+}
+
 /// Rectangles des 3 styles d'indicateur : 0 = Aucun, 1 = Rond, 2 = Barre.
-pub fn indicator_style_rects() -> [(f32, f32, f32, f32); 3] {
+pub fn indicator_style_rects_for(shared_icons: bool) -> [(f32, f32, f32, f32); 3] {
     let w = (RIGHT - M - 2.0 * IND_GAP) / 3.0;
+    let y = icon_layout(shared_icons).ind_btn_y;
     let mut out = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 3];
     for (i, r) in out.iter_mut().enumerate() {
-        *r = (M + i as f32 * (w + IND_GAP), IND_BTN_Y, w, IND_BTN_H);
+        *r = (M + i as f32 * (w + IND_GAP), y, w, IND_BTN_H);
     }
     out
 }
 
+#[allow(dead_code)]
+pub fn indicator_style_rects() -> [(f32, f32, f32, f32); 3] {
+    indicator_style_rects_for(true)
+}
+
 /// Rectangles des 2 positions d'indicateur : 0 = vers le bord, 1 = vers l'intérieur.
-pub fn indicator_side_rects() -> [(f32, f32, f32, f32); 2] {
+pub fn indicator_side_rects_for(shared_icons: bool) -> [(f32, f32, f32, f32); 2] {
     let w = (RIGHT - M - IND_GAP) / 2.0;
+    let y = icon_layout(shared_icons).ind_side_y;
     [
-        (M, IND_SIDE_Y, w, IND_SIDE_H),
-        (M + w + IND_GAP, IND_SIDE_Y, w, IND_SIDE_H),
+        (M, y, w, IND_SIDE_H),
+        (M + w + IND_GAP, y, w, IND_SIDE_H),
     ]
+}
+
+#[allow(dead_code)]
+pub fn indicator_side_rects() -> [(f32, f32, f32, f32); 2] {
+    indicator_side_rects_for(true)
 }
 
 // Onglet À propos
@@ -483,6 +616,16 @@ pub enum Hit {
     AppEdit(usize),
     /// Croix : retirer l'application du dock (avec confirmation).
     AppRemove(usize),
+    /// Poignée de glisser-déposer d'une ligne de l'onglet Applications (réordonnancement).
+    AppDrag(usize),
+    /// Onglet Icône : mêmes réglages d'icônes sur tous les écrans.
+    IconsShared,
+    /// Onglet Icône : réglages d'icônes différents selon l'écran.
+    IconsIndependent,
+    /// Onglet Général : cacher complètement le dock (poignée comprise).
+    AutoHideFull,
+    /// Onglet Général : champ du raccourci clavier global d'affichage du dock.
+    HotkeyField,
     AddAppOpen,
     AddAppBrowse,
     /// Ajouter un dossier du système (Documents, Téléchargements…) au dock.
@@ -616,8 +759,11 @@ pub struct ScreenRow {
 /// Écrans détectés et écran en cours de réglage, construit par l'application.
 pub struct ScreenChoices {
     pub rows: Vec<ScreenRow>,
-    /// Index de l'écran en cours de réglage (position, coins).
+    /// Index de l'écran en cours de réglage (position, coins, applications).
     pub edit: usize,
+    /// Index de l'écran réglé dans l'onglet Icône (chips du mode « icônes
+    /// différentes selon l'écran »), indépendant de `edit`.
+    pub icon: usize,
     /// Réglage de l'écran en cours de réglage (position + 4 coins).
     pub edit_setting: ScreenSetting,
     /// Libellé de l'écran en cours de réglage.
@@ -958,22 +1104,14 @@ pub fn theme_rect(i: usize) -> (f32, f32, f32, f32) {
     )
 }
 
-pub fn toggle_row_y(i: usize) -> f32 {
-    TOGGLE_Y0 + i as f32 * TOGGLE_ROW
-}
-
 #[allow(dead_code)]
 pub fn toggle_rect(i: usize) -> (f32, f32, f32, f32) {
     (
         RIGHT - TOGGLE_W,
-        toggle_row_y(i) + (TOGGLE_ROW - TOGGLE_H) * 0.5,
+        general_toggle_row_y(i) + (GEN_TOGGLE_ROW - TOGGLE_H) * 0.5,
         TOGGLE_W,
         TOGGLE_H,
     )
-}
-
-pub fn icon_opt_row_y(i: usize) -> f32 {
-    ICON_OPT_Y0 + i as f32 * TOGGLE_ROW
 }
 
 /// Géométrie d'une barre de défilement verticale (piste + pouce), en unités logiques.
@@ -1101,10 +1239,11 @@ pub fn tab_sliders(tab: Tab) -> &'static [usize] {
 
 /// Ordonnée (logique) du haut de la ligne d'un slider dans son onglet.
 /// (Position : disposition de référence à 3 écrans ; Style : coins puis opacité.)
+#[allow(dead_code)]
 pub fn slider_row_y(tab: Tab, local: usize) -> f32 {
     match tab {
-        Tab::General => 632.0,
-        Tab::Icon => 112.0 + local as f32 * 64.0,
+        Tab::General => general_layout().delay_row_y,
+        Tab::Icon => icon_slider_row_y(true, local),
         Tab::Position => margin_row_y(3),
         Tab::Style => {
             let l = style_layout(&Config::default());
@@ -1143,20 +1282,49 @@ pub fn slider_bounds(i: usize) -> (f32, f32, f32) {
     }
 }
 
-/// Valeur affichée d'un slider ; les coins viennent du réglage de l'écran `screen`.
+/// Les 4 curseurs de l'onglet Icône (taille, zoom, rayon, espacement).
+pub fn is_icon_slider(i: usize) -> bool {
+    matches!(i, SL_ICON_SIZE | SL_ZOOM | SL_ZOOM_RADIUS | SL_SPACING)
+}
+
+/// Valeur d'un slider d'icônes dans un jeu de réglages donné.
+pub fn icon_slider_value(icons: &crate::config::IconSettings, i: usize) -> Option<f32> {
+    match i {
+        SL_ICON_SIZE => Some(icons.icon_size),
+        SL_ZOOM => Some(icons.zoom),
+        SL_ZOOM_RADIUS => Some(icons.zoom_radius),
+        SL_SPACING => Some(icons.spacing),
+        _ => None,
+    }
+}
+
+/// Valeur affichée d'un slider ; les coins viennent du réglage de l'écran `screen`,
+/// les réglages d'icônes des valeurs communes (voir `slider_value_with` pour un écran).
 pub fn slider_value(cfg: &Config, i: usize, screen: &ScreenSetting) -> f32 {
     if let Some(local) = radius_slider_local(i) {
         return screen.radius(local);
     }
+    if let Some(v) = icon_slider_value(&cfg.icons_global(), i) {
+        return v;
+    }
     match i {
-        SL_ICON_SIZE => cfg.icon_size,
-        SL_ZOOM => cfg.zoom,
-        SL_ZOOM_RADIUS => cfg.zoom_radius,
-        SL_SPACING => cfg.spacing,
         SL_DELAY => cfg.auto_hide_delay_ms as f32,
         SL_MARGIN => cfg.edge_margin,
         _ => cfg.background_opacity,
     }
+}
+
+/// Valeur d'un slider pour un jeu de réglages d'icônes donné (portée de l'onglet Icône).
+pub fn slider_value_with(
+    cfg: &Config,
+    i: usize,
+    screen: &ScreenSetting,
+    icons: &crate::config::IconSettings,
+) -> f32 {
+    if let Some(v) = icon_slider_value(icons, i) {
+        return v;
+    }
+    slider_value(cfg, i, screen)
 }
 
 /// Applique la valeur d'un slider ; les coins s'appliquent à l'écran `device`.
@@ -1205,6 +1373,8 @@ pub fn slider_x_to_value(i: usize, x: f32) -> f32 {
 pub struct SettingsCtx {
     pub work_across: f32,
     pub n_items: usize,
+    /// Réglages d'icônes de la portée éditée dans l'onglet Icône (communs ou écran choisi).
+    pub icons: crate::config::IconSettings,
 }
 
 impl Default for SettingsCtx {
@@ -1212,21 +1382,31 @@ impl Default for SettingsCtx {
         Self {
             work_across: 1920.0,
             n_items: 4,
+            icons: crate::config::IconSettings::default(),
         }
     }
 }
 
 /// Bornes dynamiques d'un slider : identiques à `slider_bounds`, sauf taille d'icône et
-/// espacement, plafonnés pour que le dock tienne sur l'écran.
-pub fn slider_dyn_bounds(i: usize, cfg: &Config, ctx: &SettingsCtx) -> (f32, f32, f32) {
-    let (min, mut max, step) = slider_bounds(i);
-    match i {
+/// espacement, plafonnés pour que le dock tienne sur l'écran (avec les réglages d'icônes
+/// de la portée `ctx.icons`).
+pub fn slider_dyn_bounds(_i: usize, _cfg: &Config, ctx: &SettingsCtx) -> (f32, f32, f32) {
+    let (min, mut max, step) = slider_bounds(_i);
+    match _i {
         SL_ICON_SIZE => {
-            let fit = crate::config::max_icon_size_for_screen(ctx.work_across, ctx.n_items, cfg.spacing);
+            let fit = crate::config::max_icon_size_for_screen(
+                ctx.work_across,
+                ctx.n_items,
+                ctx.icons.spacing,
+            );
             max = max.min(fit).max(min);
         }
         SL_SPACING => {
-            let fit = crate::config::max_spacing_for_screen(ctx.work_across, ctx.n_items, cfg.icon_size);
+            let fit = crate::config::max_spacing_for_screen(
+                ctx.work_across,
+                ctx.n_items,
+                ctx.icons.icon_size,
+            );
             max = max.min(fit).max(min);
         }
         _ => {}
@@ -1243,7 +1423,7 @@ pub fn slider_clamped_value(
     ctx: &SettingsCtx,
 ) -> f32 {
     let (min, max, _) = slider_dyn_bounds(i, cfg, ctx);
-    slider_value(cfg, i, screen).clamp(min, max)
+    slider_value_with(cfg, i, screen, &ctx.icons).clamp(min, max)
 }
 
 pub fn slider_frac_ctx(
@@ -1286,10 +1466,11 @@ pub fn set_slider_ctx(
         return;
     }
     match i {
-        SL_ICON_SIZE => cfg.icon_size = v,
-        SL_ZOOM => cfg.zoom = v,
-        SL_ZOOM_RADIUS => cfg.zoom_radius = v,
-        SL_SPACING => cfg.spacing = v,
+        // Curseurs de l'onglet Icône : portée `device` (commun ou écran choisi).
+        SL_ICON_SIZE => cfg.set_icon_field_scoped(device, 0, v),
+        SL_ZOOM => cfg.set_icon_field_scoped(device, 1, v),
+        SL_ZOOM_RADIUS => cfg.set_icon_field_scoped(device, 2, v),
+        SL_SPACING => cfg.set_icon_field_scoped(device, 3, v),
         SL_DELAY => cfg.auto_hide_delay_ms = v.round() as u32,
         SL_MARGIN => cfg.edge_margin = v,
         _ => cfg.background_opacity = v,
@@ -1303,8 +1484,8 @@ pub fn slider_at_fit_limit(cfg: &Config, i: usize, ctx: &SettingsCtx) -> bool {
     }
     let (min, max, _) = slider_dyn_bounds(i, cfg, ctx);
     let v = match i {
-        SL_ICON_SIZE => cfg.icon_size,
-        _ => cfg.spacing,
+        SL_ICON_SIZE => ctx.icons.icon_size,
+        _ => ctx.icons.spacing,
     };
     max < slider_bounds(i).1 && v >= max - 0.01 && max > min
 }
@@ -1323,16 +1504,6 @@ pub fn toggle_value(cfg: &Config, i: usize) -> bool {
         4 => cfg.lock_items,
         _ => cfg.auto_hide,
     }
-}
-
-fn hit_slider(tab: Tab, x: f32, y: f32) -> Option<usize> {
-    for (local, &id) in tab_sliders(tab).iter().enumerate() {
-        let ry = slider_row_y(tab, local);
-        if y >= ry + 16.0 && y <= ry + 60.0 && x >= SLIDER_X0 - 12.0 && x <= SLIDER_X1 + 12.0 {
-            return Some(id);
-        }
-    }
-    None
 }
 
 /// Hit-test du menu déroulant de langue lorsqu'il est ouvert.
@@ -1561,8 +1732,8 @@ pub fn hit_test_screens(
     match tab {
         Tab::General => {
             for i in 0..TOGGLE_COUNT {
-                if y >= toggle_row_y(i)
-                    && y <= toggle_row_y(i) + TOGGLE_ROW
+                if y >= general_toggle_row_y(i)
+                    && y < general_toggle_row_y(i) + GEN_TOGGLE_ROW
                     && x >= M - 8.0
                     && x <= RIGHT + 8.0
                 {
@@ -1578,33 +1749,73 @@ pub fn hit_test_screens(
             if in_rect(IMPORT_RECT, x, y) {
                 return Hit::ImportConf;
             }
-            // Le délai avant masquage n'apparaît (et n'est cliquable) que si le masquage
-            // automatique est activé.
+            // Le délai, le masquage complet et le raccourci n'apparaissent (et ne sont
+            // cliquables) que si le masquage automatique est activé.
             if cfg.auto_hide {
-                if let Some(id) = hit_slider(tab, x, y) {
-                    return Hit::Slider(id);
+                let gl = general_layout();
+                let ry = gl.delay_row_y;
+                if y >= ry + 16.0
+                    && y <= ry + 60.0
+                    && x >= SLIDER_X0 - 12.0
+                    && x <= SLIDER_X1 + 12.0
+                {
+                    return Hit::Slider(SL_DELAY);
+                }
+                if y >= gl.full_toggle_y
+                    && y < gl.full_toggle_y + GEN_TOGGLE_ROW
+                    && x >= M - 8.0
+                    && x <= RIGHT + 8.0
+                {
+                    return Hit::AutoHideFull;
+                }
+                if cfg.auto_hide_full && in_rect(gl.hotkey_rect, x, y) {
+                    return Hit::HotkeyField;
                 }
             }
         }
         Tab::Icon => {
+            for (i, rect) in icon_mode_rects().iter().enumerate() {
+                if in_rect(*rect, x, y) {
+                    return if i == 0 {
+                        Hit::IconsShared
+                    } else {
+                        Hit::IconsIndependent
+                    };
+                }
+            }
+            if !cfg.shared_icons {
+                for i in 0..n_screens.min(5) {
+                    if in_rect(screen_chip_rect_at(i, ICON_CHIP_Y), x, y) {
+                        return Hit::ScreenPick(i);
+                    }
+                }
+            }
+            let layout = icon_layout(cfg.shared_icons);
             for i in 0..ICON_OPT_COUNT {
-                let ry = icon_opt_row_y(i);
+                let ry = icon_opt_row_y_for(cfg.shared_icons, i);
                 if y >= ry && y < ry + TOGGLE_ROW && x >= M - 8.0 && x <= RIGHT + 8.0 {
                     return Hit::IconOpt(i);
                 }
             }
-            for (i, rect) in indicator_style_rects().iter().enumerate() {
+            for (i, rect) in indicator_style_rects_for(cfg.shared_icons).iter().enumerate() {
                 if in_rect(*rect, x, y) {
                     return Hit::IndicatorStyle(i);
                 }
             }
-            for (i, rect) in indicator_side_rects().iter().enumerate() {
+            for (i, rect) in indicator_side_rects_for(cfg.shared_icons).iter().enumerate() {
                 if in_rect(*rect, x, y) {
                     return Hit::IndicatorSide(i);
                 }
             }
-            if let Some(id) = hit_slider(tab, x, y) {
-                return Hit::Slider(id);
+            for (local, &id) in tab_sliders(Tab::Icon).iter().enumerate() {
+                let ry = layout.sliders_y0 + local as f32 * ICON_SLIDER_STEP;
+                if y >= ry + 16.0
+                    && y <= ry + 60.0
+                    && x >= SLIDER_X0 - 12.0
+                    && x <= SLIDER_X1 + 12.0
+                {
+                    return Hit::Slider(id);
+                }
             }
         }
         Tab::Position => {
@@ -1719,6 +1930,9 @@ pub fn hit_test_screens(
             }
             let list_y = app_list_y(apps_independent);
             for local in 0..APP_VISIBLE {
+                if in_rect(app_row_drag_rect(local, list_y), x, y) {
+                    return Hit::AppDrag(app_scroll + local);
+                }
                 let (gear, cross) = app_row_action_rects(local, list_y);
                 if in_rect(gear, x, y) {
                     return Hit::AppEdit(app_scroll + local);
@@ -1795,8 +2009,13 @@ pub struct SettingsView {
     pub tab: Tab,
     pub visible: bool,
     pub lang_open: bool,
-    /// Index de l'écran en cours de réglage (onglets Position et Style).
+    /// Index de l'écran en cours de réglage (onglets Position, Style et Applications).
     pub edit_screen: usize,
+    /// Index de l'écran réglé dans l'onglet Icône (mode « icônes différentes selon
+    /// l'écran ») — indépendant de `edit_screen` (Position / Style).
+    pub icon_screen: usize,
+    /// Enregistrement en cours du raccourci clavier global d'affichage du dock.
+    pub hotkey_capture: bool,
     pub modal: Option<ChoiceModal>,
     pub add_modal: Option<AddAppsModal>,
     pub edit_modal: Option<EditAppModal>,
@@ -1832,6 +2051,8 @@ impl SettingsView {
             visible: false,
             lang_open: false,
             edit_screen: 0,
+            icon_screen: 0,
+            hotkey_capture: false,
             modal: None,
             add_modal: None,
             edit_modal: None,
@@ -1906,6 +2127,7 @@ impl SettingsView {
         let status = self.status.clone();
         let status_err = self.status_err;
         let lang_open = self.lang_open;
+        let hotkey_capture = self.hotkey_capture;
         let modal = self.modal;
         let add_modal = self.add_modal.clone();
         let color_modal = self.color_modal.clone();
@@ -1923,9 +2145,20 @@ impl SettingsView {
 
         match tab {
             Tab::General => draw_general(
-                canvas, r, s, lang, cfg, hover, active_slider, lang_open, &status, status_err, ctx,
+                canvas,
+                r,
+                s,
+                lang,
+                cfg,
+                hover,
+                active_slider,
+                lang_open,
+                &status,
+                status_err,
+                ctx,
+                hotkey_capture,
             ),
-            Tab::Icon => draw_icon(canvas, r, s, lang, cfg, hover, active_slider, ctx),
+            Tab::Icon => draw_icon(canvas, r, s, lang, cfg, hover, active_slider, ctx, screens),
             Tab::Position => draw_position(
                 canvas, r, s, lang, cfg, hover, active_slider, screens, ctx,
             ),
@@ -2350,8 +2583,8 @@ fn draw_slider(
     let cur = slider_clamped_value(cfg, id, screen, ctx);
     let val = match id {
         SL_ICON_SIZE => format!("{} px", cur.round() as i32),
-        SL_ZOOM => format!("×{:.2}", cfg.zoom),
-        SL_ZOOM_RADIUS => format!("{:.1} {icons_word}", cfg.zoom_radius),
+        SL_ZOOM => format!("×{:.2}", ctx.icons.zoom),
+        SL_ZOOM_RADIUS => format!("{:.1} {icons_word}", ctx.icons.zoom_radius),
         SL_SPACING => format!("{} px", cur.round() as i32),
         SL_DELAY => format!("{} ms", cfg.auto_hide_delay_ms),
         SL_MARGIN => format!("{} px", cfg.edge_margin.round() as i32),
@@ -2445,18 +2678,35 @@ fn draw_toggle_row(
     on: bool,
     hot: bool,
 ) {
+    draw_toggle_row_h(canvas, r, s, row_y, TOGGLE_ROW, title, desc, on, hot);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_toggle_row_h(
+    canvas: &mut Pixmap,
+    r: &Renderer,
+    s: f32,
+    row_y: f32,
+    row_h: f32,
+    title: &str,
+    desc: &str,
+    on: bool,
+    hot: bool,
+) {
     if hot {
         render::fill_round_rect(
             canvas,
             (M - 8.0) * s,
             (row_y + 2.0) * s,
             (RIGHT - M + 16.0) * s,
-            (TOGGLE_ROW - 4.0) * s,
+            (row_h - 4.0) * s,
             8.0 * s,
             &solid(render::rgba(255, 255, 255, 10)),
         );
     }
-    text(canvas, r, s, true, 17.0, TXT, M, row_y + 23.0, Align::Left, title, 0.96);
+    let title_y = row_y + row_h * 0.45;
+    let desc_y = row_y + row_h * 0.84;
+    text(canvas, r, s, true, 17.0, TXT, M, title_y, Align::Left, title, 0.96);
     let desc_shown = fit_text(
         r,
         false,
@@ -2472,14 +2722,14 @@ fn draw_toggle_row(
         14.5,
         DIM,
         M,
-        row_y + 43.0,
+        desc_y,
         Align::Left,
         &desc_shown,
         0.9,
     );
     let rect = (
         RIGHT - TOGGLE_W,
-        row_y + (TOGGLE_ROW - TOGGLE_H) * 0.5,
+        row_y + (row_h - TOGGLE_H) * 0.5,
         TOGGLE_W,
         TOGGLE_H,
     );
@@ -2501,20 +2751,21 @@ fn draw_general(
     status: &str,
     status_err: bool,
     ctx: &SettingsCtx,
+    hotkey_capture: bool,
 ) {
     // ---- 1. Langue (menu déroulant) ----
-    draw_section(canvas, r, s, pick(lang, "LANGUE", "LANGUAGE"), 96.0);
+    draw_section(canvas, r, s, pick(lang, "LANGUE", "LANGUAGE"), 86.0);
     draw_lang_combo(canvas, r, s, cfg.language, hover, lang_open);
 
     // ---- 2. Configuration (.rudo) : uniquement 2 boutons ----
-    draw_section(canvas, r, s, "CONFIGURATION", 188.0);
+    draw_section(canvas, r, s, "CONFIGURATION", 158.0);
     draw_ghost_button(
         canvas,
         r,
         s,
         SAVE_RECT,
         pick(lang, "Sauvegarder", "Save"),
-        16.0,
+        15.5,
         hover == Hit::SaveConf,
     );
     draw_ghost_button(
@@ -2523,17 +2774,17 @@ fn draw_general(
         s,
         IMPORT_RECT,
         pick(lang, "Importer", "Import"),
-        16.0,
+        15.5,
         hover == Hit::ImportConf,
     );
     if !status.is_empty() {
         let shown = fit_text(r, false, 14.5 * s, status, (RIGHT - M) * s);
         let color = if status_err { DIM } else { TXT };
-        text(canvas, r, s, false, 14.5, color, M, 272.0, Align::Left, &shown, 0.95);
+        text(canvas, r, s, false, 14.5, color, M, 228.0, Align::Left, &shown, 0.95);
     }
 
     // ---- 3. Comportement ----
-    draw_section(canvas, r, s, pick(lang, "COMPORTEMENT", "BEHAVIOUR"), 304.0);
+    draw_section(canvas, r, s, pick(lang, "COMPORTEMENT", "BEHAVIOUR"), 250.0);
     let rows: [(&str, &str); 6] = match lang {
         Language::Fr => [
             (
@@ -2580,16 +2831,17 @@ fn draw_general(
         ],
     };
     for (i, (title, desc)) in rows.iter().enumerate() {
-        let ry = toggle_row_y(i);
+        let ry = general_toggle_row_y(i);
         let on = toggle_value(cfg, i);
         let hot = hover == Hit::Toggle(i);
-        draw_toggle_row(canvas, r, s, ry, title, desc, on, hot);
-        // Le séparateur après « Masquer automatiquement » n'apparaît que si le délai suit.
+        draw_toggle_row_h(canvas, r, s, ry, GEN_TOGGLE_ROW, title, desc, on, hot);
+        // Le séparateur après « Masquer automatiquement » n'apparaît que si les options
+        // de masquage suivent.
         if i + 1 < rows.len() || cfg.auto_hide {
             render::fill_round_rect(
                 canvas,
                 M * s,
-                (ry + TOGGLE_ROW - 0.5) * s,
+                (ry + GEN_TOGGLE_ROW - 0.5) * s,
                 (RIGHT - M) * s,
                 1.0 * s,
                 0.5 * s,
@@ -2598,9 +2850,9 @@ fn draw_general(
         }
     }
 
-    // Le délai avant masquage n'apparaît que si le masquage automatique est activé.
+    // Les options de masquage n'apparaissent que si le masquage automatique est activé.
     if cfg.auto_hide {
-        let row_y = slider_row_y(Tab::General, 0);
+        let gl = general_layout();
         draw_slider(
             canvas,
             r,
@@ -2609,7 +2861,7 @@ fn draw_general(
             cfg,
             &ScreenSetting::default(),
             SL_DELAY,
-            row_y,
+            gl.delay_row_y,
             active_slider == Some(SL_DELAY) || hover == Hit::Slider(SL_DELAY),
             ctx,
         );
@@ -2622,8 +2874,75 @@ fn draw_general(
                 "Le dock s'efface après ce délai quand le curseur n'est plus dessus.",
                 "The dock hides after this delay when the pointer is no longer over it.",
             ),
-            row_y + 86.0,
+            gl.delay_note_y,
         );
+        let full_title = pick(lang, "Cacher complètement le dock", "Hide the dock completely");
+        let full_desc = pick(
+            lang,
+            "Le dock et sa poignée disparaissent : seul le raccourci ci-dessous le réaffiche",
+            "The dock and its handle disappear: only the shortcut below brings it back",
+        );
+        draw_toggle_row_h(
+            canvas,
+            r,
+            s,
+            gl.full_toggle_y,
+            GEN_TOGGLE_ROW,
+            full_title,
+            full_desc,
+            cfg.auto_hide_full,
+            hover == Hit::AutoHideFull,
+        );
+        if cfg.auto_hide_full {
+            let label = pick(lang, "Raccourci d'affichage", "Show shortcut");
+            text(
+                canvas,
+                r,
+                s,
+                true,
+                16.5,
+                TXT,
+                M,
+                gl.hotkey_row_y + 24.0,
+                Align::Left,
+                label,
+                0.96,
+            );
+            let field_label = if hotkey_capture {
+                pick(lang, "Appuyez sur la combinaison…", "Press your key combination…").to_string()
+            } else {
+                crate::config::Hotkey::parse(&cfg.show_hotkey)
+                    .unwrap_or(crate::config::Hotkey {
+                        ctrl: false,
+                        alt: true,
+                        shift: false,
+                        win: true,
+                        key: None,
+                    })
+                    .display(lang)
+            };
+            draw_choice_button(
+                canvas,
+                r,
+                s,
+                gl.hotkey_rect,
+                &field_label,
+                hotkey_capture,
+                hover == Hit::HotkeyField,
+                false,
+            );
+            draw_note(
+                canvas,
+                r,
+                s,
+                pick(
+                    lang,
+                    "Cliquez sur le raccourci puis appuyez sur votre combinaison (ex. Win + Alt).",
+                    "Click the shortcut, then press your key combination (e.g. Win + Alt).",
+                ),
+                gl.hotkey_hint_y,
+            );
+        }
     }
 }
 
@@ -3585,6 +3904,88 @@ fn draw_add_modal(
 
 // ---- Onglet Icône ----
 
+/// Paire de boutons de mode (segments) : « Tout partagé » / « Par écran ».
+/// `selected` = index du bouton sélectionné.
+#[allow(clippy::too_many_arguments)]
+fn draw_mode_pair(
+    canvas: &mut Pixmap,
+    r: &Renderer,
+    s: f32,
+    rects: [(f32, f32, f32, f32); 2],
+    labels: [&str; 2],
+    selected: usize,
+    hits: [Hit; 2],
+    hover: Hit,
+) {
+    for i in 0..2 {
+        let is_sel = selected == i;
+        let hot = hover == hits[i];
+        let (mx, my, mw, mh) = rects[i];
+        let rad = 11.0 * s;
+        if is_sel {
+            let gp = render::lgradient(
+                mx * s,
+                my * s,
+                (mx + mw) * s,
+                my * s,
+                render::with_alpha(ACCENT, 0.20),
+                render::with_alpha(ACCENT2, 0.10),
+            );
+            render::fill_round_rect(canvas, mx * s, my * s, mw * s, mh * s, rad, &gp);
+            render::stroke_round_rect(
+                canvas,
+                mx * s + 1.0 * s,
+                my * s + 1.0 * s,
+                mw * s - 2.0 * s,
+                mh * s - 2.0 * s,
+                rad - 1.0 * s,
+                render::with_alpha(ACCENT, 0.90),
+                1.8 * s,
+            );
+        } else {
+            render::fill_round_rect(
+                canvas,
+                mx * s,
+                my * s,
+                mw * s,
+                mh * s,
+                rad,
+                &solid(render::rgba(255, 255, 255, if hot { 26 } else { 12 })),
+            );
+            render::stroke_round_rect(
+                canvas,
+                mx * s + 0.5 * s,
+                my * s + 0.5 * s,
+                mw * s - s,
+                mh * s - s,
+                rad,
+                render::rgba(255, 255, 255, if hot { 52 } else { 30 }),
+                1.0 * s,
+            );
+        }
+        let shown = fit_text(r, is_sel, 15.5 * s, labels[i], (mw - 24.0) * s);
+        let col = if is_sel {
+            [255u8, 255, 255, 255]
+        } else {
+            [212u8, 215, 222, 240]
+        };
+        text(
+            canvas,
+            r,
+            s,
+            is_sel,
+            15.5,
+            col,
+            mx + mw * 0.5,
+            my + mh * 0.5 + 5.5,
+            Align::Center,
+            &shown,
+            1.0,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn draw_icon(
     canvas: &mut Pixmap,
     r: &Renderer,
@@ -3594,16 +3995,32 @@ fn draw_icon(
     hover: Hit,
     active_slider: Option<usize>,
     ctx: &SettingsCtx,
+    screens: &ScreenChoices,
 ) {
-    draw_section(
+    let layout = icon_layout(cfg.shared_icons);
+
+    // ---- Mode : mêmes icônes partout / icônes différentes selon l'écran ----
+    let mode_labels = [
+        pick(lang, "Mêmes icônes partout", "Same icons everywhere"),
+        pick(lang, "Icônes différentes selon l'écran", "Different icons per screen"),
+    ];
+    draw_mode_pair(
         canvas,
         r,
         s,
-        pick(lang, "ICÔNES ET ANIMATION", "ICONS AND ANIMATION"),
-        96.0,
+        icon_mode_rects(),
+        mode_labels,
+        if cfg.shared_icons { 0 } else { 1 },
+        [Hit::IconsShared, Hit::IconsIndependent],
+        hover,
     );
+    if let Some(chips_y) = layout.chips_y {
+        draw_screen_chips(canvas, r, s, screens, screens.icon, hover, chips_y);
+    }
+
+    // ---- Curseurs (portée commune ou écran sélectionné dans les chips) ----
     for (local, &id) in tab_sliders(Tab::Icon).iter().enumerate() {
-        let ry = slider_row_y(Tab::Icon, local);
+        let ry = icon_slider_row_y(cfg.shared_icons, local);
         draw_slider(
             canvas,
             r,
@@ -3618,7 +4035,7 @@ fn draw_icon(
         );
     }
     // ---- Options d'affichage des icônes ----
-    draw_section(canvas, r, s, "OPTIONS", 400.0);
+    draw_section(canvas, r, s, "OPTIONS", layout.opt_section_y);
     let opts: [(&str, &str); 2] = match lang {
         Language::Fr => [
             (
@@ -3642,7 +4059,7 @@ fn draw_icon(
         ],
     };
     for (i, (title, desc)) in opts.iter().enumerate() {
-        let ry = icon_opt_row_y(i);
+        let ry = icon_opt_row_y_for(cfg.shared_icons, i);
         let on = if i == 0 { cfg.icon_plates } else { cfg.expand_dock };
         draw_toggle_row(canvas, r, s, ry, title, desc, on, hover == Hit::IconOpt(i));
         if i + 1 < opts.len() {
@@ -3666,7 +4083,7 @@ fn draw_icon(
             "Rayon du zoom : distance (en tailles d'icônes) où les voisines commencent à grossir.",
             "Zoom radius: distance (in icon sizes) where neighbouring icons start to grow.",
         ),
-        548.0,
+        layout.note_y,
     );
     // Message dynamique : les curseurs « Taille des icônes » et « Espacement » sont
     // plafonnés pour que le dock ne déborde pas de l'écran ; à la limite, on l'explique.
@@ -3691,7 +4108,7 @@ fn draw_icon(
             FAINT,
         )
     };
-    draw_note_colored(canvas, r, s, limit_msg, 574.0, limit_col);
+    draw_note_colored(canvas, r, s, limit_msg, layout.limit_y, limit_col);
 
     // ---- Indicateur d'application en cours ----
     draw_section(
@@ -3703,7 +4120,7 @@ fn draw_icon(
             "INDICATEUR D'APPLICATION EN COURS",
             "RUNNING APPLICATION INDICATOR",
         ),
-        IND_SECTION_Y,
+        layout.ind_section_y,
     );
     let style_labels = [
         pick(lang, "Aucun", "None"),
@@ -3715,7 +4132,7 @@ fn draw_icon(
         IndicatorStyle::Dot,
         IndicatorStyle::Bar,
     ];
-    for (i, rect) in indicator_style_rects().iter().enumerate() {
+    for (i, rect) in indicator_style_rects_for(cfg.shared_icons).iter().enumerate() {
         draw_choice_button(
             canvas,
             r,
@@ -3733,7 +4150,7 @@ fn draw_icon(
     ];
     let side_values = [IndicatorSide::Edge, IndicatorSide::Inner];
     let dim_side = cfg.indicator_style == IndicatorStyle::None;
-    for (i, rect) in indicator_side_rects().iter().enumerate() {
+    for (i, rect) in indicator_side_rects_for(cfg.shared_icons).iter().enumerate() {
         draw_choice_button(
             canvas,
             r,
@@ -3754,7 +4171,7 @@ fn draw_icon(
             "Intérieur : de l'autre côté des icônes selon le bord du dock (ex. sous les icônes en haut).",
             "Inner: opposite side of the icons for the dock edge (e.g. below icons on a top dock).",
         ),
-        726.0,
+        layout.ind_note_y,
     );
 }
 
@@ -4533,7 +4950,7 @@ fn draw_style(
         pick(lang, "ARRONDI DES COINS", "CORNER ROUNDING"),
         sl.corners_section_y,
     );
-    draw_screen_chips(canvas, r, s, screens, hover, sl.chips_y);
+    draw_screen_chips(canvas, r, s, screens, screens.edit, hover, sl.chips_y);
     for (local, &id) in [
         SL_RADIUS_TL,
         SL_RADIUS_TR,
@@ -4703,81 +5120,23 @@ fn draw_applications(
     draw_section(canvas, r, s, pick(lang, "APPLICATIONS", "APPLICATIONS"), 96.0);
 
     // ---- Mode : mêmes applications partout / une liste indépendante par écran ----
-    let mode_rects = app_mode_rects();
     let mode_labels = [
         pick(lang, "Mêmes applications partout", "Same apps everywhere"),
         pick(lang, "Une liste par écran", "One list per screen"),
     ];
-    let mode_hits = [Hit::AppsShared, Hit::AppsIndependent];
-    for i in 0..2 {
-        let selected = if i == 0 { !independent } else { independent };
-        let hot = hover == mode_hits[i];
-        let (mx, my, mw, mh) = mode_rects[i];
-        let rad = 11.0 * s;
-        if selected {
-            let gp = render::lgradient(
-                mx * s,
-                my * s,
-                (mx + mw) * s,
-                my * s,
-                render::with_alpha(ACCENT, 0.20),
-                render::with_alpha(ACCENT2, 0.10),
-            );
-            render::fill_round_rect(canvas, mx * s, my * s, mw * s, mh * s, rad, &gp);
-            render::stroke_round_rect(
-                canvas,
-                mx * s + 1.0 * s,
-                my * s + 1.0 * s,
-                mw * s - 2.0 * s,
-                mh * s - 2.0 * s,
-                rad - 1.0 * s,
-                render::with_alpha(ACCENT, 0.90),
-                1.8 * s,
-            );
-        } else {
-            render::fill_round_rect(
-                canvas,
-                mx * s,
-                my * s,
-                mw * s,
-                mh * s,
-                rad,
-                &solid(render::rgba(255, 255, 255, if hot { 26 } else { 12 })),
-            );
-            render::stroke_round_rect(
-                canvas,
-                mx * s + 0.5 * s,
-                my * s + 0.5 * s,
-                mw * s - s,
-                mh * s - s,
-                rad,
-                render::rgba(255, 255, 255, if hot { 52 } else { 30 }),
-                1.0 * s,
-            );
-        }
-        let shown = fit_text(r, selected, 15.5 * s, mode_labels[i], (mw - 24.0) * s);
-        let col = if selected {
-            [255u8, 255, 255, 255]
-        } else {
-            [212u8, 215, 222, 240]
-        };
-        text(
-            canvas,
-            r,
-            s,
-            selected,
-            15.5,
-            col,
-            mx + mw * 0.5,
-            my + mh * 0.5 + 5.5,
-            Align::Center,
-            &shown,
-            1.0,
-        );
-    }
+    draw_mode_pair(
+        canvas,
+        r,
+        s,
+        app_mode_rects(),
+        mode_labels,
+        if independent { 1 } else { 0 },
+        [Hit::AppsShared, Hit::AppsIndependent],
+        hover,
+    );
 
     if independent {
-        draw_screen_chips(canvas, r, s, screens, hover, APP_CHIP_Y);
+        draw_screen_chips(canvas, r, s, screens, screens.edit, hover, APP_CHIP_Y);
     }
     let list_y = app_list_y(independent);
     let total = apps.len();
@@ -4806,9 +5165,11 @@ fn draw_applications(
         let Some(row) = apps.get(idx) else { continue };
         let ry = list_y + local as f32 * APP_ROW_H;
         let (gear_rect, cross_rect) = app_row_action_rects(local, list_y);
+        let drag_rect = app_row_drag_rect(local, list_y);
         let hot_edit = hover == Hit::AppEdit(idx);
         let hot_remove = hover == Hit::AppRemove(idx);
-        let row_hot = hot_edit || hot_remove;
+        let hot_drag = hover == Hit::AppDrag(idx);
+        let row_hot = hot_edit || hot_remove || hot_drag;
         if row_hot {
             render::fill_round_rect(
                 canvas,
@@ -4817,7 +5178,7 @@ fn draw_applications(
                 (RIGHT - M + 16.0) * s,
                 (APP_ROW_H - 4.0) * s,
                 8.0 * s,
-                &solid(render::rgba(255, 255, 255, 10)),
+                &solid(render::rgba(255, 255, 255, if hot_drag { 22 } else { 10 })),
             );
         } else if idx % 2 == 1 {
             render::fill_round_rect(
@@ -4830,18 +5191,44 @@ fn draw_applications(
                 &solid(render::rgba(255, 255, 255, 5)),
             );
         }
+        // Poignée de glisser-déposer : 6 points (2 colonnes x 3 lignes) à gauche de la ligne.
+        let hx = drag_rect.0 + drag_rect.2 * 0.5;
+        let hy = drag_rect.1 + drag_rect.3 * 0.5;
+        let dot_col = if hot_drag {
+            render::rgba(250, 251, 253, 255)
+        } else {
+            render::rgba(168, 172, 182, 185)
+        };
+        for (dx, dy) in [
+            (-4.5, -6.0),
+            (4.5, -6.0),
+            (-4.5, 0.0),
+            (4.5, 0.0),
+            (-4.5, 6.0),
+            (4.5, 6.0),
+        ] {
+            render::fill_round_rect_color(
+                canvas,
+                (hx + dx) * s - 1.8 * s,
+                (hy + dy) * s - 1.8 * s,
+                3.6 * s,
+                3.6 * s,
+                1.8 * s,
+                dot_col,
+            );
+        }
         // Icône 34 x 34
         render::blit_scaled(
             canvas,
             row.icon,
-            (M + 2.0) * s,
+            APP_ROW_ICON_X * s,
             (ry + 8.0) * s,
             34.0 * s,
             34.0 * s,
             1.0,
             7.0 * s,
         );
-        let text_x = M + 50.0;
+        let text_x = APP_ROW_TEXT_X;
         let avail = (RIGHT - 74.0 - 12.0 - text_x) * s;
         let name = fit_text(r, true, 16.0 * s, &row.name, avail);
         text(canvas, r, s, true, 16.0, TXT, text_x, ry + 22.0, Align::Left, &name, 0.96);
@@ -4853,6 +5240,50 @@ fn draw_applications(
         }
         // Croix : retirer l'élément du dock (confirmation).
         draw_row_action(canvas, s, cross_rect, hot_remove, true);
+    }
+
+    // Infobulle de la poignée de réordonnancement (au-dessus des lignes).
+    if let Hit::AppDrag(idx) = hover {
+        if idx >= scroll && idx < scroll + visible {
+            let local = idx - scroll;
+            let ry = list_y + local as f32 * APP_ROW_H;
+            let tip = pick(lang, "Glisser pour réordonner", "Drag to reorder");
+            let tw = r.text_width(true, 13.0 * s, tip) + 22.0 * s;
+            let tx = M + 4.0;
+            let ty = ry + 31.0;
+            render::fill_round_rect(
+                canvas,
+                tx * s,
+                ty * s,
+                tw,
+                25.0 * s,
+                7.0 * s,
+                &solid(render::rgba(20, 21, 26, 250)),
+            );
+            render::stroke_round_rect(
+                canvas,
+                tx * s + 0.5 * s,
+                ty * s + 0.5 * s,
+                tw - s,
+                25.0 * s - s,
+                7.0 * s,
+                render::rgba(255, 255, 255, 48),
+                1.0 * s,
+            );
+            text(
+                canvas,
+                r,
+                s,
+                true,
+                13.0,
+                TXT,
+                tx + 11.0,
+                ty + 17.0,
+                Align::Left,
+                tip,
+                0.96,
+            );
+        }
     }
 
     // Barre de défilement (piste + pouce déplaçable) si plus de lignes visibles.
@@ -5473,12 +5904,13 @@ fn draw_screen_chips(
     r: &Renderer,
     s: f32,
     screens: &ScreenChoices,
+    selected: usize,
     hover: Hit,
     y: f32,
 ) {
     for (i, row) in screens.rows.iter().enumerate().take(5) {
         let (x, cy, w, h) = screen_chip_rect_at(i, y);
-        let selected = i == screens.edit;
+        let selected = i == selected;
         let hot = hover == Hit::ScreenPick(i);
         let (rx, ry, rw, rh) = (x * s, cy * s, w * s, h * s);
         if selected {
@@ -6233,13 +6665,18 @@ mod tests {
         }
         assert!(sides[0].0 + sides[0].2 < sides[1].0);
         assert!((sides[1].0 + sides[1].2 - RIGHT).abs() < 0.01);
-        // Sous les note de l'onglet Icône, sans chevauchement, et dans la fenêtre.
-        let notes_end = 574.0;
-        assert!(IND_SECTION_Y > notes_end);
-        assert!(styles[0].1 > IND_SECTION_Y);
-        assert!(sides[0].1 > styles[0].1 + styles[0].3);
-        assert!(sides[0].1 + sides[0].3 < 726.0);
-        assert!(726.0 + 8.0 < WIN_H);
+        // Sous les notes de l'onglet Icône, sans chevauchement, et dans la fenêtre
+        // (modes partagé et indépendant : les chips d'écran décalent le bas de l'onglet).
+        for shared in [true, false] {
+            let layout = icon_layout(shared);
+            let styles = indicator_style_rects_for(shared);
+            let sides = indicator_side_rects_for(shared);
+            assert!(layout.ind_section_y > layout.limit_y + 4.0);
+            assert!(styles[0].1 > layout.ind_section_y);
+            assert!(sides[0].1 > styles[0].1 + styles[0].3);
+            assert!(sides[0].1 + sides[0].3 < layout.ind_note_y);
+            assert!(layout.ind_note_y + 8.0 < WIN_H);
+        }
     }
 
     #[test]
@@ -6275,8 +6712,19 @@ mod tests {
         assert!(RESET_RECT.0 + RESET_RECT.2 <= RIGHT + 0.01);
         assert!(OPEN_CFG_RECT.1 + OPEN_CFG_RECT.3 < 624.0);
         assert!(624.0 < 660.0 && 684.0 + 12.0 < WIN_H);
-        // Plus aucun bouton de pied de fenêtre : le bas de l'onglet Général est vide
-        assert_eq!(hit_test(Tab::General, 0, 50.0, 640.0), Hit::None);
+        // Plus aucun bouton de pied de fenêtre : sous le raccourci, l'onglet est vide.
+        // (Le helper `hit_test` active le masquage auto : la ligne « Cacher complètement »
+        // est cliquable, le champ du raccourci ne l'est que si le masquage complet est coché.)
+        let gl = general_layout();
+        assert_eq!(
+            hit_test(Tab::General, 0, 50.0, gl.full_toggle_y + 10.0),
+            Hit::AutoHideFull
+        );
+        assert_eq!(
+            hit_test(Tab::General, 0, gl.hotkey_rect.0 + 20.0, gl.hotkey_row_y + 15.0),
+            Hit::None
+        );
+        assert_eq!(hit_test(Tab::General, 0, 50.0, 730.0), Hit::None);
     }
 
     #[test]
@@ -6578,14 +7026,19 @@ mod tests {
 
     #[test]
     fn controls_do_not_overlap_in_general_tab() {
-        assert!(LANG_COMBO_RECT.1 + LANG_COMBO_RECT.3 < 188.0);
-        assert!(SAVE_RECT.1 > 188.0 && IMPORT_RECT.1 == SAVE_RECT.1);
-        assert!(SAVE_RECT.1 + SAVE_RECT.3 < 272.0);
-        assert!(toggle_row_y(0) > 304.0);
-        let toggles_end = toggle_row_y(TOGGLE_COUNT - 1) + TOGGLE_ROW;
-        assert!(toggles_end < slider_row_y(Tab::General, 0) + 16.0);
-        assert!(slider_row_y(Tab::General, 0) + 60.0 < WIN_H);
-        assert!(slider_row_y(Tab::General, 0) + 86.0 < WIN_H);
+        assert!(LANG_COMBO_RECT.1 + LANG_COMBO_RECT.3 < SAVE_RECT.1 - 20.0);
+        assert!(SAVE_RECT.1 > LANG_COMBO_RECT.1 && IMPORT_RECT.1 == SAVE_RECT.1);
+        assert!(SAVE_RECT.1 + SAVE_RECT.3 < general_toggle_row_y(0) - 8.0);
+        let toggles_end = general_toggle_row_y(TOGGLE_COUNT - 1) + GEN_TOGGLE_ROW;
+        let gl = general_layout();
+        assert!(toggles_end <= gl.delay_row_y);
+        assert!(gl.delay_row_y + 60.0 < gl.full_toggle_y);
+        assert!(gl.full_toggle_y + GEN_TOGGLE_ROW <= gl.hotkey_row_y);
+        assert!(gl.hotkey_rect.1 == gl.hotkey_row_y && gl.hotkey_rect.3 == 38.0);
+        assert!(gl.hotkey_row_y + gl.hotkey_rect.3 < gl.hotkey_hint_y);
+        assert!(gl.hotkey_hint_y + 8.0 < WIN_H);
+        // Le séparateur ne déborde pas de la fenêtre quand le masquage auto est actif.
+        assert!(gl.delay_note_y + 8.0 <= gl.full_toggle_y);
     }
 
     #[test]
@@ -6621,7 +7074,11 @@ mod tests {
         let mut cfg = Config::default();
         cfg.items = (0..34).map(|i| DockItem::new(format!("app{i}.exe"), None)).collect();
         cfg.spacing = 10.0;
-        let ctx = SettingsCtx { work_across: 1920.0, n_items: 34 };
+        let ctx = SettingsCtx {
+            work_across: 1920.0,
+            n_items: 34,
+            icons: cfg.icons_global(),
+        };
         let (min_i, max_i, _) = slider_dyn_bounds(SL_ICON_SIZE, &cfg, &ctx);
         assert_eq!(min_i, 28.0);
         assert!(max_i < 100.0 && max_i >= 35.0, "max_i={max_i}");
@@ -6634,7 +7091,11 @@ mod tests {
         assert!(max_s < 24.0);
         ctx_check_spacing(&cfg, &ctx, max_s);
         // Sur un grand écran avec peu d'icônes, les bornes statiques s'appliquent.
-        let ctx_wide = SettingsCtx { work_across: 3840.0, n_items: 4 };
+        let ctx_wide = SettingsCtx {
+            work_across: 3840.0,
+            n_items: 4,
+            icons: Config::default().icons_global(),
+        };
         let (_, max_iw, _) = slider_dyn_bounds(SL_ICON_SIZE, &Config::default(), &ctx_wide);
         assert_eq!(max_iw, 100.0);
         let (_, max_sw, _) = slider_dyn_bounds(SL_SPACING, &Config::default(), &ctx_wide);
@@ -6917,6 +7378,178 @@ mod tests {
                 assert!(ry > 80.0 && ry < 640.0, "slider {id} hors zone dans {tab:?}");
                 assert!(ry + 60.0 < WIN_H);
             }
+        }
+    }
+
+    #[test]
+    fn icon_tab_has_shared_or_per_screen_modes() {
+        // Deux boutons de mode côte à côte, sous le titre de l'onglet.
+        let modes = icon_mode_rects();
+        assert!(modes[0].0 + modes[0].2 < modes[1].0);
+        assert!((modes[1].0 + modes[1].2 - RIGHT).abs() < 0.01);
+        assert_eq!(modes[0].1, ICON_MODE_Y);
+        assert!(modes[0].1 + modes[0].3 < icon_layout(true).sliders_y0);
+        let (x, y) = center(modes[0]);
+        assert_eq!(hit_test(Tab::Icon, 0, x, y), Hit::IconsShared);
+        let (x, y) = center(modes[1]);
+        assert_eq!(hit_test(Tab::Icon, 0, x, y), Hit::IconsIndependent);
+        assert_ne!(hit_test(Tab::General, 0, x, y), Hit::IconsIndependent);
+
+        // Mode partagé : pas de chips d'écran ; chips d'un autre onglet non cliquables ici.
+        let shared = Config::default();
+        assert!(shared.shared_icons);
+        let (cx, cy) = center(screen_chip_rect_at(1, ICON_CHIP_Y));
+        assert_ne!(
+            hit_test_screens(Tab::Icon, &shared, 0, 3, false, cx, cy),
+            Hit::ScreenPick(1)
+        );
+        // Chaque curseur d'icônes répond aux coordonnées du mode partagé.
+        for (local, &id) in tab_sliders(Tab::Icon).iter().enumerate() {
+            let ry = icon_slider_row_y(true, local);
+            assert_eq!(hit_test(Tab::Icon, 0, SLIDER_X0 + 5.0, ry + 40.0), Hit::Slider(id));
+        }
+
+        // Mode « icônes différentes selon l'écran » : chips visibles et cliquables.
+        let mut indep = Config::default();
+        indep.shared_icons = false;
+        for i in 0..3 {
+            let (x, y) = center(screen_chip_rect_at(i, ICON_CHIP_Y));
+            assert_eq!(
+                hit_test_screens(Tab::Icon, &indep, 0, 3, false, x, y),
+                Hit::ScreenPick(i)
+            );
+        }
+        // Le décalage des chips est bien pris en compte pour curseurs, options et indicateur.
+        let lay = icon_layout(false);
+        assert!(lay.chips_y.is_some());
+        assert!(icon_slider_row_y(false, 0) > icon_slider_row_y(true, 0));
+        for (local, &id) in tab_sliders(Tab::Icon).iter().enumerate() {
+            let ry = icon_slider_row_y(false, local);
+            assert_eq!(
+                hit_test_screens(Tab::Icon, &indep, 0, 3, false, SLIDER_X0 + 5.0, ry + 40.0),
+                Hit::Slider(id)
+            );
+        }
+        for i in 0..ICON_OPT_COUNT {
+            let ry = icon_opt_row_y_for(false, i);
+            assert_eq!(
+                hit_test_screens(Tab::Icon, &indep, 0, 3, false, M + 40.0, ry + 20.0),
+                Hit::IconOpt(i)
+            );
+        }
+        for (i, rect) in indicator_style_rects_for(false).iter().enumerate() {
+            let (x, y) = center(*rect);
+            assert_eq!(
+                hit_test_screens(Tab::Icon, &indep, 0, 3, false, x, y),
+                Hit::IndicatorStyle(i)
+            );
+        }
+        for (i, rect) in indicator_side_rects_for(false).iter().enumerate() {
+            let (x, y) = center(*rect);
+            assert_eq!(
+                hit_test_screens(Tab::Icon, &indep, 0, 3, false, x, y),
+                Hit::IndicatorSide(i)
+            );
+        }
+        // Tout tient dans la fenêtre.
+        assert!(lay.ind_note_y + 8.0 < WIN_H);
+    }
+
+    #[test]
+    fn general_full_hide_and_hotkey_are_hit_tested() {
+        let gl = general_layout();
+        let mut cfg = Config::default();
+        cfg.auto_hide = true;
+        // Masquage complet : interrupteur cliquable, champ du raccourci masqué tant qu'il est décoché.
+        let (fx, fy) = (M + 50.0, gl.full_toggle_y + 10.0);
+        assert_eq!(
+            hit_test_screens(Tab::General, &cfg, 0, 1, false, fx, fy),
+            Hit::AutoHideFull
+        );
+        let (hx, hy) = center(gl.hotkey_rect);
+        assert_eq!(
+            hit_test_screens(Tab::General, &cfg, 0, 1, false, hx, hy),
+            Hit::None
+        );
+        cfg.auto_hide_full = true;
+        assert_eq!(
+            hit_test_screens(Tab::General, &cfg, 0, 1, false, hx, hy),
+            Hit::HotkeyField
+        );
+        assert_eq!(
+            hit_test_screens(Tab::General, &cfg, 0, 1, false, fx, fy),
+            Hit::AutoHideFull
+        );
+        // Sans masquage automatique, ni l'un ni l'autre n'est accessible.
+        cfg.auto_hide = false;
+        assert_eq!(
+            hit_test_screens(Tab::General, &cfg, 0, 1, false, fx, fy),
+            Hit::None
+        );
+        assert_eq!(
+            hit_test_screens(Tab::General, &cfg, 0, 1, false, hx, hy),
+            Hit::None
+        );
+        // Le champ du raccourci ne recouvre pas l'interrupteur ni la note d'aide.
+        assert!(gl.hotkey_rect.1 >= gl.full_toggle_y + GEN_TOGGLE_ROW);
+        assert!(gl.hotkey_hint_y > gl.hotkey_rect.1 + gl.hotkey_rect.3);
+        assert!(gl.hotkey_hint_y + 8.0 < WIN_H);
+    }
+
+    #[test]
+    fn applications_rows_have_a_drag_handle_before_the_icon() {
+        for independent in [false, true] {
+            let list_y = app_list_y(independent);
+            let drag = app_row_drag_rect(0, list_y);
+            let (dx, dy) = center(drag);
+            let hit = hit_test_screens(
+                Tab::Applications,
+                &Config::default(),
+                0,
+                3,
+                independent,
+                dx,
+                dy,
+            );
+            assert_eq!(hit, Hit::AppDrag(0), "indep={independent}");
+            // La poignée est à gauche de l'icône et du texte (décalés à droite).
+            assert!(drag.0 + drag.2 < APP_ROW_ICON_X);
+            assert!(APP_ROW_ICON_X + 34.0 < APP_ROW_TEXT_X);
+            assert!(drag.1 >= list_y && drag.1 + drag.3 <= list_y + APP_ROW_H);
+            // Un point entre la poignée et l'icône ne déclenche aucune action de ligne.
+            let gap_x = (drag.0 + drag.2 + APP_ROW_ICON_X) * 0.5;
+            assert_eq!(
+                hit_test_screens(Tab::Applications, &Config::default(), 0, 3, independent, gap_x, dy),
+                Hit::None
+            );
+            // Avec défilement, la poignée vise bien la ligne visible (scroll + local).
+            let drag2 = app_row_drag_rect(2, list_y);
+            assert_eq!(
+                hit_test_screens(
+                    Tab::Applications,
+                    &Config::default(),
+                    5,
+                    3,
+                    independent,
+                    center(drag2).0,
+                    center(drag2).1
+                ),
+                Hit::AppDrag(7)
+            );
+            // Hors de la liste (ligne suivante non visible) : rien.
+            let drag_off = app_row_drag_rect(APP_VISIBLE, list_y);
+            assert_eq!(
+                hit_test_screens(
+                    Tab::Applications,
+                    &Config::default(),
+                    0,
+                    3,
+                    independent,
+                    center(drag_off).0,
+                    center(drag_off).1
+                ),
+                Hit::None
+            );
         }
     }
 }

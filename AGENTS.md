@@ -12,9 +12,17 @@ Projet : dock Windows natif en Rust (Win32 + tiny-skia), éditeur **France-OPG**
   et des captures si nécessaire, commit git, relance de l'application réelle et vérification.
 - Ne jamais utiliser de configuration de démonstration pour les captures « état actuel » :
   capturer la configuration par défaut (`assets/conf-default.rudo`) en thème sombre.
+- **Environnement des captures** : fond d'écran Windows 11 sombre par défaut
+  (`C:\Windows\Web\Wallpaper\Windows\img19.jpg`) et barre des tâches Windows 11 par défaut,
+  c'est-à-dire **sans Open-Shell ni ExplorerPatcher** (arrêter `StartMenu.exe` d'Open-Shell,
+  passer `HKCU\Software\ExplorerPatcher\OldTaskbar` à `0` puis redémarrer `explorer.exe`).
+  Sur cette machine, sauvegarder puis rétablir le fond d'écran, `OldTaskbar` et Open-Shell
+  après les captures ; ce sont les mêmes fond et barre que les captures historiques.
 - Ne pas exposer le nom de compte Windows dans les captures publiques (pixelliser ou utiliser
-  un dossier neutre) ; ne pas capturer le menu Démarrer sans flouter nom/prénom/photo.
-- Captures dans `assets/screenshots/` (référencées par `README.md`).
+  un dossier neutre, ex. `C:\Users\Public\RustDockShots` en `--data-dir`) ; ne pas capturer
+  le menu Démarrer sans flouter nom/prénom/photo.
+- Captures dans `assets/screenshots/` (référencées par `README.md`). Les captures d'écran
+  sont toutes à refaire ensemble (dock, onglets, boîtes de dialogue) pour rester cohérentes.
 
 ## Versions
 
@@ -23,7 +31,9 @@ Schéma **`majeur.mineur.correctif`** (ex. `0.0.2`) :
 - `majeur` / `mineur` : uniquement quand l'auteur l'indique ;
 - `correctif` : avance à chaque publication.
 
-`0.0.1` = création du dépôt GitHub. Version actuelle : `0.0.2`.
+`0.0.1` = création du dépôt GitHub ; `0.0.2` = configuration par défaut, logo, mises à jour
+et setup ; `0.0.3` = icônes par écran, réorganisation dans Applications, masquage complet
+avec raccourci clavier. Version actuelle : `0.0.3`.
 
 ## Workflow `#pubgit`
 
